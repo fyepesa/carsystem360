@@ -10,6 +10,8 @@ import { notifyMake } from '@/lib/notify'
 import { clientIp, rateLimit } from '@/lib/rate-limit'
 import { SOLICITUD_CHANNELS } from '@/lib/catalogs'
 import { analyzeInteraction } from '@/lib/ai-inbox'
+import { launchOffer, processReminders, segmentDiscounts } from '@/lib/marketing'
+import { autoDiscount, offerActive } from '@/lib/marketing-rules'
 
 export const dynamic = 'force-dynamic'
 
@@ -54,7 +56,7 @@ export async function POST(req: Request) {
   try {
     const product = await prisma.product.findFirst({
       where: { sku: d.sku, deletedAt: null, active: true, published: true },
-      select: { id: true, sku: true, name: true, stockOnHand: true, stockReserved: true },
+      select: { id: true, sku: true, name: true, stockOnHand: true, stockReserved: true, price: true, cost: true },
     })
     if (!product) return badRequest('La referencia no está disponible en el catálogo.', 404)
 
@@ -67,7 +69,8 @@ export async function POST(req: Request) {
       campaign = hit ? { id: hit.id, code: hit.code } : null
     }
 
-    const [validDays, minMargin] = await Promise.all([quoteValidityDays(), minMarginPct()])
+    const [validDays, minMargin, segments, offer] = await Promise.all([quoteValidityDays(), minMarginPct(), segmentDiscounts(), launchOffer()])
+    const activeOffer = offerActive(offer, receivedAt) ? offer : null
     const available = product.stockOnHand - product.stockReserved
     const auto = available >= d.cantidad
     const consent = d.autorizaSeguimiento ? 'Seguimiento comercial: autorizado' : 'Seguimiento comercial: no autorizado'
@@ -78,7 +81,7 @@ export async function POST(req: Request) {
         const phoneDigits = d.telefono.replace(/\D/g, '')
         let customer = await tx.customer.findFirst({
           where: { deletedAt: null, OR: [{ email: d.correo }, { phone: d.telefono }, { phone: phoneDigits }] },
-          select: { id: true, code: true, name: true },
+          select: { id: true, code: true, name: true, type: true },
         })
         if (customer) {
           await tx.customer.update({ where: { id: customer.id }, data: { dataConsent: 'Sí', commPreferences: consent, preferredChannel: d.canal, email: d.correo } })
@@ -90,7 +93,7 @@ export async function POST(req: Request) {
               email: d.correo, phone: d.telefono, preferredChannel: d.canal, acquisitionChannel: campaign ? `Campaña ${campaign.code}` : 'Formulario web',
               dataConsent: 'Sí', commPreferences: consent, registeredAt: receivedAt, sourceFile: 'publico',
             },
-            select: { id: true, code: true, name: true },
+            select: { id: true, code: true, name: true, type: true },
           })
         }
 
@@ -125,8 +128,14 @@ export async function POST(req: Request) {
           return { mode: 'ASESOR' as const, customer, interaction, quotation: null }
         }
 
-        const computed = await computeLines(tx, [{ productId: product.id, quantity: d.cantidad, unitPrice: 0, discountPct: 0 }], {
-          mode: 'sale', withTax: true, allowDiscount: false, minMarginPct: minMargin,
+        // Precio del catálogo + regla del segmento + oferta vigente, sin bajar del margen mínimo.
+        const segmentPct = customer.type === 'TALLER' ? segments.TALLER : segments.PARTICULAR
+        const disc = autoDiscount({
+          listPrice: Number(product.price), cost: product.cost === null ? null : Number(product.cost), minMarginPct: minMargin,
+          segmentPct, offerPct: activeOffer?.descuentoPct ?? 0,
+        })
+        const computed = await computeLines(tx, [{ productId: product.id, quantity: d.cantidad, unitPrice: 0, discountPct: disc.pct }], {
+          mode: 'sale', withTax: true, allowDiscount: true, minMarginPct: minMargin,
         })
         if ('error' in computed) throw new FlowError(computed.error)
         const line = computed.lines[0]
@@ -139,11 +148,11 @@ export async function POST(req: Request) {
             channel: d.canal, status: 'ENVIADA', responseHours: responseHours(receivedAt, sentAt), validUntil,
             vehicleText: d.vehiculo ?? null, requestText: d.mensaje ?? null,
             subtotal: computed.subtotal, discount: computed.discount, tax: computed.tax, total: computed.total,
-            notes: 'Respuesta automática de la API (con existencias).', sourceFile: 'auto', sentAt, respondedAt: sentAt,
+            notes: ['Respuesta automática de la API (con existencias).', disc.pct > 0 && `Descuento ${disc.pct} %: segmento ${segmentPct} %${activeOffer ? ` + ${activeOffer.nombre} (${activeOffer.codigo}) ${activeOffer.descuentoPct} %` : ''}${disc.limitadoPorMargen ? ' (limitado por el margen mínimo)' : ''}.`].filter(Boolean).join(' '), sourceFile: 'auto', sentAt, respondedAt: sentAt,
             items: { create: [{ productId: line.productId, description: line.description, quantity: line.quantity, unitPrice: line.unitPrice, discountPct: line.discountPct, lineTotal: line.lineTotal, compatibilityStatus: 'POR_CONFIRMAR', availableAtQuote: available }] },
             history: { create: [{ toStatus: 'ENVIADA', note: 'Precio y vigencia calculados y enviados automáticamente', userName: 'API (automática)' }] },
           },
-          select: { id: true, number: true, total: true, subtotal: true, tax: true, validUntil: true },
+          select: { id: true, number: true, total: true, subtotal: true, tax: true, discount: true, validUntil: true },
         })
         const minutes = Math.round((sentAt.getTime() - receivedAt.getTime()) / 60_000)
         const interaction = await tx.interaction.create({
@@ -166,7 +175,7 @@ export async function POST(req: Request) {
           },
         })
         if (campaign) await tx.campaignAttribution.create({ data: { campaignId: campaign.id, interactionId: interaction.id, quotationId: quotation.id, customerId: customer.id, method: 'codigo_enlace' } })
-        return { mode: 'AUTOMATICA' as const, customer, interaction, quotation, line }
+        return { mode: 'AUTOMATICA' as const, customer, interaction, quotation, line, disc }
       }),
     )
 
@@ -191,14 +200,21 @@ export async function POST(req: Request) {
     const correo = await notifyMake('cotizacion.automatica', q.number, {
       cotizacion: q.number, para: d.correo, cliente: result.customer.name, canal: d.canal,
       sku: product.sku, producto: product.name, cantidad: d.cantidad, precioUnitario: result.line.unitPrice,
+      descuentoPct: result.disc!.pct, oferta: activeOffer ? `${activeOffer.nombre} (${activeOffer.codigo})` : null, descuento: Number(q.discount),
       subtotal: Number(q.subtotal), iva: Number(q.tax), total: Number(q.total),
       vigenteHasta: q.validUntil?.toISOString().slice(0, 10), autorizaSeguimiento: d.autorizaSeguimiento,
+    })
+    // Seguimiento: aprovecha la petición para enviar los recordatorios que ya cumplieron el plazo.
+    after(async () => {
+      try { await processReminders() } catch (e) { console.error('No se pudieron procesar los recordatorios', e) }
     })
     await audit(null, 'COTIZACION_AUTOMATICA', 'Quotation', q.id, { numero: q.number, sku: product.sku, cantidad: d.cantidad, total: Number(q.total), correo, campana: d.campana ?? null, ip })
     return NextResponse.json({
       modo: 'AUTOMATICA', cotizacion: q.number,
       producto: { sku: product.sku, nombre: product.name }, cantidad: d.cantidad,
-      precioUnitario: result.line.unitPrice, subtotal: Number(q.subtotal), iva: Number(q.tax), total: Number(q.total),
+      precioUnitario: result.line.unitPrice, descuentoPct: result.disc!.pct, descuento: Number(q.discount),
+      oferta: activeOffer ? { codigo: activeOffer.codigo, nombre: activeOffer.nombre, descuentoPct: activeOffer.descuentoPct, hasta: activeOffer.hasta } : null,
+      subtotal: Number(q.subtotal), iva: Number(q.tax), total: Number(q.total),
       vigenteHasta: q.validUntil, recibidaEn: receivedAt, respondidaEn: new Date(),
       correo: correo === 'ENVIADO' ? 'enviado' : correo === 'NO_CONFIGURADO' ? 'no_configurado' : 'error',
       mensaje: `Cotización ${q.number} lista. ${correo === 'ENVIADO' ? `Le enviamos el detalle a ${d.correo}.` : 'Guarde este número; un asesor le confirmará por su canal.'}`,

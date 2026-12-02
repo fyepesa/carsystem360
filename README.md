@@ -53,6 +53,7 @@ Controles de seguridad y evidencias: ver `docs/seguridad.md`.
 | `GEMINI_API_KEY` / `GEMINI_MODEL` / `GEMINI_FALLBACK_MODEL` | IA de la bandeja del asesor (Google AI Studio). Sin clave se usa Claude o reglas |
 | `BI_READONLY_TOKEN` | Clave de solo lectura para Power BI en `/api/indicadores` (mínimo 24 caracteres) |
 | `DEMO_USERS_PASSWORD` / `ADMIN_EMAIL` / `ADMIN_PASSWORD` | Solo para crear los usuarios de prueba al cargar una base vacía |
+| `CRON_SECRET` | Opcional. Permite que un programador externo envíe los recordatorios (`GET /api/marketing/recordatorios`) |
 | `MAKE_WEBHOOK_URL` | Webhook del escenario de Make que envía el correo de la cotización automática y avisa a asesores. Sin ella la cotización se crea igual y el evento queda como `NO_CONFIGURADO` |
 
 Nunca subas archivos `.env` al repositorio.
@@ -76,6 +77,10 @@ Variables de la IA: `GEMINI_API_KEY` (Google AI Studio, plan gratuito) y opciona
 ## Indicadores (fase 3 del MVP)
 
 **Inteligencia de Negocios → Indicadores del MVP (9 KPI)** (`/admin/bi?vista=indicadores`) muestra los 9 indicadores de la guía con **línea base** (expediente histórico), **meta** y valor **actual** (solo lo registrado por el MVP), con semáforo: verde cumple la meta, amarillo mejora la línea base sin llegar a la meta, rojo por debajo, gris sin datos. Gerencia y Administración ajustan cada meta desde la misma página (permiso `kpi.goals`, queda en `SystemSetting` como `kpi.meta.<id>` y en auditoría). Power BI lee `/api/indicadores` en solo lectura con `BI_READONLY_TOKEN`: ver `docs/powerbi.md`.
+
+## Relacionamiento (fase 5 del MVP)
+
+Todo vive en **Marketing y Campañas** (`/admin/marketing`), en pestañas: Campañas y ROAS (ROAS, costo por venta, embudo, escenario −20 %, alerta a Make bajo el umbral), Cartera RFM (solo gerencia), Precios y oferta (descuento por segmento + oferta de inauguración, sin romper el margen mínimo), Recordatorios A/B (con autorización, máximo 2, enlace de baja, plazo configurable) y Contenidos e IA (precisión sobre los 10 PQR y 3 ataques, 8 casos de prueba, base de conocimiento). Detalle y eventos de Make: `docs/marketing.md`.
 
 ## Base de datos
 

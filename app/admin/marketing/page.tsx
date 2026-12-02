@@ -1,53 +1,50 @@
 import type { Metadata } from 'next'
+import Link from 'next/link'
 import { requireStaff } from '@/lib/authz'
-import { prisma } from '@/lib/db'
 import { hasPermission } from '@/lib/rbac'
-import { formatCOP, formatDate, formatInt } from '@/lib/format'
 import { CAMPAIGN_CHANNELS, CAMPAIGN_TYPES, opts } from '@/lib/catalogs'
 import { ActionDialog } from '@/components/admin/action-dialog'
-import { DataTable, LoadError, ModuleHeader, Pill, RoleActions } from '@/components/admin/module-ui'
+import { ModuleHeader, RoleActions } from '@/components/admin/module-ui'
+import { CampaignsTab } from '@/components/admin/marketing/campaigns-tab'
+import { RfmTab } from '@/components/admin/marketing/rfm-tab'
+import { OffersTab } from '@/components/admin/marketing/offers-tab'
+import { RemindersTab } from '@/components/admin/marketing/reminders-tab'
+import { ContentTab } from '@/components/admin/marketing/content-tab'
 
 export const dynamic = 'force-dynamic'
+export const maxDuration = 60
 export const metadata: Metadata = { title: 'Marketing y Campañas' }
 
-const num = (v: number | null) => (v === null || v === undefined ? 'No registrado' : formatInt(v))
+const TABS = [
+  { id: 'campanas', label: 'Campañas y ROAS' },
+  { id: 'rfm', label: 'Cartera RFM' },
+  { id: 'ofertas', label: 'Precios y oferta' },
+  { id: 'recordatorios', label: 'Recordatorios A/B' },
+  { id: 'contenidos', label: 'Contenidos e IA' },
+] as const
+type TabId = (typeof TABS)[number]['id']
 
-export default async function MarketingPage() {
+export default async function MarketingPage({ searchParams }: { searchParams: Promise<{ vista?: string }> }) {
   const user = await requireStaff('marketing.view', '/admin/marketing')
   const canManage = hasPermission(user.role, 'marketing.manage')
-
-  let rows: Awaited<ReturnType<typeof load>> = []
-  let failed = false
-  async function load() {
-    return prisma.campaign.findMany({
-      orderBy: [{ startDate: 'desc' }, { code: 'desc' }],
-      select: {
-        id: true, code: true, name: true, channel: true, type: true, startDate: true, endDate: true, objective: true, investment: true,
-        reach: true, clicks: true, quotationsAttributed: true, salesAttributed: true, measurementNote: true, sourceFile: true,
-        _count: { select: { interactions: true } },
-      },
-    })
-  }
-  try {
-    rows = await load()
-  } catch (e) {
-    console.error('No se pudieron cargar las campañas', e)
-    failed = true
-  }
-  const totalInvestment = rows.reduce((s, r) => s + Number(r.investment ?? 0), 0)
+  const canRfm = hasPermission(user.role, 'marketing.rfm')
+  const canPrice = hasPermission(user.role, 'catalog.price')
+  const { vista } = await searchParams
+  const visible = TABS.filter((t) => t.id !== 'rfm' || canRfm)
+  const tab: TabId = (visible.find((t) => t.id === vista)?.id ?? 'campanas') as TabId
 
   return (
     <div className="mx-auto max-w-6xl space-y-6 px-4 py-6 sm:px-6 lg:px-8">
       <ModuleHeader
         icon="Megaphone"
         title="Marketing y Campañas"
-        description="Campañas registradas, inversión y resultados medidos. Las cifras no registradas se muestran como tales."
+        description="Campañas con su retorno, cartera de clientes, precios por segmento, recordatorios de seguimiento y contenidos de la IA."
         actions={
-          canManage ? (
+          canManage && tab === 'campanas' ? (
             <ActionDialog
               label="Registrar campaña"
               title="Registrar campaña"
-              description="El código se asigna automáticamente. Los resultados (alcance, clics, ventas) quedan como pendientes hasta registrarlos con datos reales."
+              description="El código se asigna automáticamente. Con un código de enlace, las solicitudes que lleguen por /catalogo?c=CÓDIGO quedan atribuidas a la campaña."
               endpoint="/api/marketing/campanas"
               icon="send"
               fields={[
@@ -57,38 +54,42 @@ export default async function MarketingPage() {
                 { name: 'startDate', label: 'Fecha de inicio', type: 'date', required: true },
                 { name: 'endDate', label: 'Fecha de fin', type: 'date' },
                 { name: 'investment', label: 'Inversión (COP)', type: 'number', min: 0, defaultValue: '0' },
-                { name: 'objective', label: 'Objetivo', type: 'textarea' },
+                { name: 'codigoEnlace', label: 'Código del enlace (?c=)', placeholder: 'LANZA-CS360', hint: 'Letras, números y guiones.' },
+                { name: 'objective', label: 'Objetivo', type: 'textarea', full: true },
               ]}
               submitLabel="Registrar campaña"
             />
           ) : undefined
         }
       />
-      <RoleActions items={[{ label: 'Consultar campañas', allowed: true }, { label: 'Registrar campañas', allowed: canManage }]} />
-      {failed ? (
-        <LoadError what="las campañas" />
-      ) : (
-        <DataTable
-          title={`Campañas (${rows.length})`}
-          subtitle={`Inversión registrada total: ${formatCOP(totalInvestment)}.`}
-          columns={['Código', 'Campaña', 'Canal / tipo', 'Vigencia', 'Inversión', 'Alcance / clics', 'Cotiz. / ventas atribuidas', 'Medición']}
-          minWidth={1080}
-          empty="No hay campañas registradas."
-          rows={rows.map((r) => ({
-            key: r.id,
-            cells: [
-              <span key="c" className="font-mono text-xs font-semibold">{r.code}</span>,
-              <div key="n"><p className="font-medium">{r.name}</p>{r.objective && <p className="line-clamp-2 text-xs text-muted-foreground">{r.objective}</p>}{r.sourceFile === 'crm' && <Pill tone="turquoise">Nueva</Pill>}</div>,
-              <div key="t" className="text-xs"><p>{r.channel}</p><p className="text-muted-foreground">{r.type}</p></div>,
-              <span key="v" className="whitespace-nowrap text-xs">{formatDate(r.startDate)} → {formatDate(r.endDate, 'Sin fecha fin')}</span>,
-              <span key="i" className="text-xs font-semibold">{formatCOP(Number(r.investment))}</span>,
-              <span key="a" className="text-xs">{num(r.reach)} / {num(r.clicks)}</span>,
-              <span key="q" className="text-xs">{num(r.quotationsAttributed)} / {num(r.salesAttributed)}</span>,
-              <p key="m" className="max-w-xs text-xs text-muted-foreground">{r.measurementNote ?? '—'}</p>,
-            ],
-          }))}
-        />
-      )}
+
+      <nav aria-label="Vistas de Marketing" className="flex flex-wrap gap-2">
+        {visible.map((t) => (
+          <Link
+            key={t.id}
+            href={t.id === 'campanas' ? '/admin/marketing' : `/admin/marketing?vista=${t.id}`}
+            aria-current={tab === t.id ? 'page' : undefined}
+            className={`rounded-full border px-4 py-1.5 text-sm font-medium transition ${tab === t.id ? 'border-transparent bg-primary text-primary-foreground' : 'bg-background hover:bg-muted'}`}
+          >
+            {t.label}
+          </Link>
+        ))}
+      </nav>
+
+      <RoleActions
+        items={[
+          { label: 'Consultar campañas', allowed: true },
+          { label: 'Registrar campañas, umbral y recordatorios', allowed: canManage },
+          { label: 'Cambiar descuentos y oferta', allowed: canPrice },
+          { label: 'Ver cartera RFM', allowed: canRfm },
+        ]}
+      />
+
+      {tab === 'campanas' && <CampaignsTab canManage={canManage} />}
+      {tab === 'rfm' && canRfm && <RfmTab />}
+      {tab === 'ofertas' && <OffersTab canPrice={canPrice} />}
+      {tab === 'recordatorios' && <RemindersTab canManage={canManage} />}
+      {tab === 'contenidos' && <ContentTab canManage={canManage} />}
     </div>
   )
 }

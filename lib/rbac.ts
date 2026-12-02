@@ -122,6 +122,7 @@ export const PERMISSIONS = {
 
   'marketing.view': { module: 'Marketing y campañas', description: 'Ver campañas y publicaciones' },
   'marketing.manage': { module: 'Marketing y campañas', description: 'Gestionar campañas y publicaciones' },
+  'marketing.rfm': { module: 'Marketing y campañas', description: 'Ver la cartera RFM de clientes (solo gerencia)' },
 
   'pqr.view': { module: 'PQR y garantías', description: 'Ver PQR y garantías' },
   'pqr.manage': { module: 'PQR y garantías', description: 'Registrar y gestionar PQR' },
@@ -150,7 +151,8 @@ export type PermissionCode = keyof typeof PERMISSIONS;
 export const PERMISSION_CODES = Object.keys(PERMISSIONS) as PermissionCode[];
 
 // El administrador técnico no cambia precios: es una decisión exclusiva de gerencia (control 2 del reto).
-const STAFF_PERMISSIONS = PERMISSION_CODES.filter((p: PermissionCode) => p !== 'portal.own' && p !== 'catalog.price');
+// La cartera RFM (valor de cada cliente) también es solo de gerencia.
+const STAFF_PERMISSIONS = PERMISSION_CODES.filter((p: PermissionCode) => p !== 'portal.own' && p !== 'catalog.price' && p !== 'marketing.rfm');
 
 export const ROLE_PERMISSIONS: Record<RoleCode, PermissionCode[]> = {
   ADMIN: STAFF_PERMISSIONS,
@@ -161,7 +163,7 @@ export const ROLE_PERMISSIONS: Record<RoleCode, PermissionCode[]> = {
     'inventory.view', 'inventory.adjust_approve',
     'quotes.view', 'quotes.view_all', 'quotes.approve_discount',
     'orders.view', 'orders.view_all', 'orders.cancel',
-    'logistics.view', 'comms.view', 'marketing.view', 'pqr.view', 'purchasing.view',
+    'logistics.view', 'comms.view', 'marketing.view', 'marketing.rfm', 'pqr.view', 'purchasing.view',
     'bi.view', 'kpi.goals', 'ai.view', 'ai.use',
     'users.view', 'settings.view', 'audit.view',
   ],
