@@ -14,6 +14,7 @@ type Product = { sku: string; nombre: string; precio: number; disponibles: numbe
 type AutoResp = {
   modo: 'AUTOMATICA'; cotizacion: string; producto: { sku: string; nombre: string }; cantidad: number
   precioUnitario: number; subtotal: number; iva: number; total: number; vigenteHasta: string
+  descuentoPct?: number; descuento?: number; oferta?: { codigo: string; nombre: string; descuentoPct: number; hasta: string } | null
   recibidaEn: string; respondidaEn: string; correo: 'enviado' | 'no_configurado' | 'error'; mensaje: string
 }
 type AdvisorResp = { modo: 'ASESOR'; solicitud: string; mensaje: string }
@@ -78,6 +79,12 @@ export function RequestForm() {
               <dt className="text-muted-foreground">Cantidad</dt><dd>{result.cantidad}</dd>
               <dt className="text-muted-foreground">Precio unitario</dt><dd>{cop(result.precioUnitario)}</dd>
               <dt className="text-muted-foreground">Subtotal</dt><dd>{cop(result.subtotal)}</dd>
+              {!!result.descuentoPct && (
+                <>
+                  <dt className="text-muted-foreground">Descuento ({result.descuentoPct} %)</dt>
+                  <dd>−{cop(result.descuento ?? 0)}{result.oferta ? <span className="block text-xs text-muted-foreground">Incluye {result.oferta.nombre} hasta {result.oferta.hasta}</span> : null}</dd>
+                </>
+              )}
               <dt className="text-muted-foreground">IVA</dt><dd>{cop(result.iva)}</dd>
               <dt className="font-semibold">Total</dt><dd className="font-semibold">{cop(result.total)}</dd>
               <dt className="text-muted-foreground">Vigente hasta</dt><dd>{new Date(result.vigenteHasta).toLocaleDateString('es-CO', { timeZone: 'America/Bogota' })}</dd>

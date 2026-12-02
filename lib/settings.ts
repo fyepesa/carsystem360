@@ -11,6 +11,12 @@ export const SETTING_RULES: Record<string, Rule> = {
   'impuestos.iva': { label: 'Tarifa de IVA (%)', check: intRange(0, 100, '(%)') },
   'cotizaciones.vigencia_dias': { label: 'Vigencia de cotizaciones', check: intRange(1, 365, 'días') },
   'precios.margen_minimo_pct': { label: 'Margen mínimo sobre el precio neto (%)', check: intRange(0, 90, '(%)') },
+  'marketing.roas_umbral': { label: 'Umbral de ROAS para alerta (veces)', check: (v) => (/^\d+([.,]\d{1,2})?$/.test(v) && Number(v.replace(',', '.')) > 0 && Number(v.replace(',', '.')) <= 50 ? null : 'Debe ser un número mayor que 0 y hasta 50, p. ej. 1,5.') },
+  'precios.descuento_segmento.TALLER': { label: 'Descuento automático para talleres (%)', check: intRange(0, 30, '(%)') },
+  'precios.descuento_segmento.PARTICULAR': { label: 'Descuento automático para particulares (%)', check: intRange(0, 30, '(%)') },
+  'seguimiento.plazo_min': { label: 'Plazo entre recordatorios (minutos)', check: intRange(1, 10080, 'minutos') },
+  'seguimiento.plantilla_A': { label: 'Recordatorio versión A', check: (v) => (v.trim().length >= 20 && v.length <= 500 ? null : 'Entre 20 y 500 caracteres.') },
+  'seguimiento.plantilla_B': { label: 'Recordatorio versión B', check: (v) => (v.trim().length >= 20 && v.length <= 500 ? null : 'Entre 20 y 500 caracteres.') },
   moneda: { label: 'Moneda', check: (v) => (/^[A-Z]{3}$/.test(v) ? null : 'Use el código ISO de 3 letras, p. ej. COP.') },
 }
 
