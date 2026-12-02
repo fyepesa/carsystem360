@@ -1,6 +1,6 @@
 # Power BI · conexión de solo lectura a los indicadores
 
-El tablero de Power BI lee los mismos 9 indicadores que muestra el MVP en **Indicadores (9 KPI)** (`/admin/indicadores`). La conexión es de **solo lectura**: Power BI no ve la base de datos, solo un endpoint de la API que entrega datos sin información personal.
+El tablero de Power BI lee los mismos 9 indicadores que muestra el MVP en **Inteligencia de Negocios → Indicadores del MVP (9 KPI)** (`/admin/bi?vista=indicadores`). La conexión es de **solo lectura**: Power BI no ve la base de datos, solo un endpoint de la API que entrega datos sin información personal.
 
 ## 1. Crear la clave de lectura (una sola vez)
 

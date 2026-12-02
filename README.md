@@ -50,7 +50,7 @@ Variables de la IA: `GEMINI_API_KEY` (Google AI Studio, plan gratuito) y opciona
 
 ## Indicadores (fase 3 del MVP)
 
-`/admin/indicadores` muestra los 9 indicadores de la guía con **línea base** (expediente histórico), **meta** y valor **actual** (solo lo registrado por el MVP), con semáforo: verde cumple la meta, amarillo mejora la línea base sin llegar a la meta, rojo por debajo, gris sin datos. Gerencia y Administración ajustan cada meta desde la misma página (permiso `kpi.goals`, queda en `SystemSetting` como `kpi.meta.<id>` y en auditoría). Power BI lee `/api/indicadores` en solo lectura con `BI_READONLY_TOKEN`: ver `docs/powerbi.md`.
+**Inteligencia de Negocios → Indicadores del MVP (9 KPI)** (`/admin/bi?vista=indicadores`) muestra los 9 indicadores de la guía con **línea base** (expediente histórico), **meta** y valor **actual** (solo lo registrado por el MVP), con semáforo: verde cumple la meta, amarillo mejora la línea base sin llegar a la meta, rojo por debajo, gris sin datos. Gerencia y Administración ajustan cada meta desde la misma página (permiso `kpi.goals`, queda en `SystemSetting` como `kpi.meta.<id>` y en auditoría). Power BI lee `/api/indicadores` en solo lectura con `BI_READONLY_TOKEN`: ver `docs/powerbi.md`.
 
 ## Base de datos
 
