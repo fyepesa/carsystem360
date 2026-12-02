@@ -1,0 +1,38 @@
+# Arranque desde copia limpia (git clone + ./iniciar.sh --sin-arrancar) · 2026-12-02 · PostgreSQL 16 local sin la base creada
+[1/5] Variables de entorno (.env)
+  ✔ Se creó .env con un PostgreSQL local (localhost:5432, base carsystem360).
+  ✔ Clave de los usuarios de prueba de esta copia: Demo-******** (queda en .env como DEMO_USERS_PASSWORD).
+[2/5] Dependencias (yarn install)
+[1/5] Validating package.json...
+[2/5] Resolving packages...
+[3/5] Fetching packages...
+[4/5] Linking dependencies...
+[5/5] Building fresh packages...
+✔ Generated Prisma Client (v6.7.0) to ./node_modules/@prisma/client in 188ms
+  ✔ Dependencias instaladas y cliente de Prisma generado.
+[3/5] Base de datos
+  ✔ PostgreSQL responde.
+  ✔ Esquema al día.
+[4/5] Datos iniciales (data/seed)
+✔ roles=8 permisos=49 asignaciones=145
+✔ clientes.csv         Customer         filas=12 nuevas=12 actualizadas=0 omitidas=0 avisos=3
+✔ productos.csv        Product          filas=12 nuevas=12 actualizadas=0 omitidas=0 avisos=1
+✔ inventario.csv       InventoryCountLine filas=12 nuevas=12 actualizadas=0 omitidas=0 avisos=12
+✔ campanas.csv         Campaign         filas=5 nuevas=5 actualizadas=0 omitidas=0 avisos=0
+✔ publicaciones.csv    Publication      filas=22 nuevas=22 actualizadas=0 omitidas=0 avisos=1
+✔ cotizaciones.csv     Quotation        filas=96 nuevas=96 actualizadas=0 omitidas=0 avisos=3
+✔ ventas.csv           Order            filas=44 nuevas=44 actualizadas=0 omitidas=0 avisos=0
+✔ interacciones.csv    Interaction      filas=204 nuevas=204 actualizadas=0 omitidas=0 avisos=1
+✔ pqr.csv              CustomerRequest  filas=10 nuevas=10 actualizadas=0 omitidas=0 avisos=1
+✔ usuarios por rol: 7 (+ cuenta de verificación)
+  ✔ Datos del expediente cargados (9 archivos CSV).
+[5/5] Aplicación
+  ✔ Listo. Para arrancar: yarn dev
+real	1m11.726s
+
+# Segunda ejecución (idempotente) y arranque
+  ✔ Ya existe .env: se usa tal como está.
+  ✔ Dependencias instaladas y cliente de Prisma generado.
+  ✔ PostgreSQL responde.
+  ✔ Esquema al día.
+  ✔ La base ya tiene 8 usuarios: no se recarga.

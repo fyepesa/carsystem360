@@ -6,17 +6,39 @@ Sistema de gestión comercial, inventario y atención al cliente para repuestos 
 
 ## Requisitos
 
-- Node.js 22 o superior
-- Yarn 1.x (`npm i -g yarn`)
-- Base de datos PostgreSQL (producción: Supabase)
+- Node.js 20 o superior (probado con 22)
+- PostgreSQL 16 o Docker (para la copia local). Producción: Supabase
+- Yarn 1.x: si no está instalado, el script de arranque lo usa con `npx`
 
-## Puesta en marcha local
+## Arranque en un solo comando
 
 ```bash
-yarn install            # instala dependencias y ejecuta `prisma generate`
-cp .env.example .env    # completa las variables
-yarn dev                # http://localhost:3000
+./iniciar.sh          # Linux, macOS o Git Bash
+iniciar.bat           # Windows (CMD o PowerShell)
 ```
+
+El script hace todo en orden y se puede repetir sin dañar nada:
+
+1. Si no existe `.env`, lo crea desde `.env.example` apuntando a un PostgreSQL local (`localhost:5432`, base `carsystem360`, usuario y clave `postgres`), con `AUTH_SECRET` y clave de usuarios de prueba aleatorias. La clave se muestra en pantalla y queda en `.env` como `DEMO_USERS_PASSWORD`.
+2. Instala las dependencias (`yarn install --frozen-lockfile`).
+3. Si PostgreSQL no responde y hay Docker, levanta el contenedor `carsystem360-db` (postgres:16). Crea la base y el esquema (`prisma db push`).
+4. Si la base no tiene usuarios, carga los 9 CSV de `data/seed` y crea un usuario por rol (`gerencia@`, `coordinacion@`, `asesor@`, `bodega@`, `logistica@`, `marketing@`, `cliente@` y `admin@carsystem.com`).
+5. Levanta la app en http://localhost:3000.
+
+Opciones: `--produccion` compila y arranca con `next start`; `--sin-arrancar` prepara todo y termina. Si `DATABASE_URL` apunta a Supabase u otro servidor remoto, el script **no** toca el esquema ni los datos.
+
+## Respaldo y restauración
+
+```bash
+scripts/respaldo.sh                      # crea respaldos/carsystem360-AAAAMMDD-HHMMSS.dump y su .sha256
+scripts/restaurar.sh respaldos/<archivo>.dump "postgresql://usuario:clave@host:5432/base_de_prueba"
+```
+
+- El respaldo usa `pg_dump` (formato custom, esquema `public`) con `RESPALDO_DATABASE_URL`, `DIRECT_URL` o `DATABASE_URL`. En Supabase use la conexión de sesión (puerto 5432) y un `pg_dump` 17 o superior.
+- La restauración verifica el SHA-256, pide escribir el nombre de la base, recrea las tablas en una sola transacción y muestra un conteo de control. Se niega a escribir sobre Supabase salvo con `PERMITIR_PRODUCCION=si`.
+- Los respaldos contienen datos personales: `respaldos/` y `*.dump` están en `.gitignore`. Guárdelos fuera del repositorio.
+
+Controles de seguridad y evidencias: ver `docs/seguridad.md`.
 
 ## Variables de entorno
 
@@ -28,6 +50,9 @@ yarn dev                # http://localhost:3000
 | `NEXTAUTH_URL` | URL pública de la app |
 | `ANTHROPIC_API_KEY` | Clave de la API de Claude para el asistente (`/admin/ia`). Sin ella el módulo responde "no configurado" |
 | `ANTHROPIC_MODEL` | Opcional. Modelo de Claude; por defecto `claude-opus-5-5` |
+| `GEMINI_API_KEY` / `GEMINI_MODEL` / `GEMINI_FALLBACK_MODEL` | IA de la bandeja del asesor (Google AI Studio). Sin clave se usa Claude o reglas |
+| `BI_READONLY_TOKEN` | Clave de solo lectura para Power BI en `/api/indicadores` (mínimo 24 caracteres) |
+| `DEMO_USERS_PASSWORD` / `ADMIN_EMAIL` / `ADMIN_PASSWORD` | Solo para crear los usuarios de prueba al cargar una base vacía |
 | `MAKE_WEBHOOK_URL` | Webhook del escenario de Make que envía el correo de la cotización automática y avisa a asesores. Sin ella la cotización se crea igual y el evento queda como `NO_CONFIGURADO` |
 
 Nunca subas archivos `.env` al repositorio.
@@ -54,7 +79,7 @@ Variables de la IA: `GEMINI_API_KEY` (Google AI Studio, plan gratuito) y opciona
 
 ## Base de datos
 
-La base de producción ya está creada y cargada en Supabase. **No ejecutes `prisma db push`, `prisma migrate reset` ni el seed contra producción.**
+La base de producción ya está creada y cargada en Supabase. **No ejecutes `prisma db push`, `prisma migrate reset` ni el seed contra producción.** `iniciar.sh` lo respeta: con una base remota omite esos pasos.
 
 ## Despliegue
 

@@ -1,0 +1,28 @@
+# Seguridad y ejecución (componente 7)
+
+Ocho controles de la guía, dónde están en el código y cuál es la evidencia. Las capturas van en `docs/evidencias/` con el nombre indicado.
+
+| # | Control | Cómo se cumple | Evidencia |
+|---|---------|----------------|-----------|
+| 1 | Autenticación con hash | Contraseñas con bcrypt (10 rondas) en `auth.ts` y `app/api/signup`. Inicio de sesión limitado: 10 intentos por minuto por IP y 10 cada 15 minutos por cuenta | `control1-hash.png`: columna `password` de la tabla `User` en Supabase (se ve `$2a$10$…`, nunca la clave). `limites-peticiones.txt` |
+| 2 | Rol verificado en la API; solo gerencia cambia precios | `apiGuard(permiso)` en cada ruta (`lib/authz.ts`, permisos en `lib/rbac.ts`). Precio solo con `catalog.price` (GERENCIA). La cotización siempre toma el precio del catálogo y respeta el margen mínimo | `control2-precio-403.png`: el asesor intenta cambiar un precio y recibe 403. Pruebas `yarn test` |
+| 3 | Validación y consultas parametrizadas | Toda entrada pasa por zod; Prisma genera SQL parametrizado (no hay SQL armado con texto del usuario) | `control3-inyeccion-sql.md`: tres intentos de inyección en el catálogo y uno en el formulario, sin efecto |
+| 4 | Claves en variables de entorno | `.env` en `.gitignore`; claves en Vercel (sensibles). Revisión del historial con gitleaks en cada push (`.github/workflows/secretos.yml`) | `control4-gitleaks.png`: ejecución en verde en GitHub → Actions → «Revisión de secretos», y su artefacto `gitleaks-reporte` |
+| 5 | Solo datos del caso | La base se cargó solo con los 9 CSV del expediente. A la IA se envía el expediente mínimo de la solicitud, sin nombre, teléfono ni correo (`lib/ai-inbox-rules.ts`, `redactPersonalData`) | `control5-ia-expediente.png`: detalle de una clasificación en la bandeja |
+| 6 | Usuario y hora de cada cambio | `AuditLog` con usuario, acción, entidad y fecha en cambios de precio, metas, cierres, respuestas y consultas a la IA | `control6-auditoria.png`: Configuración y Auditoría filtrada por entidad |
+| 7 | Respaldo y restauración | `scripts/respaldo.sh` (pg_dump + SHA-256) y `scripts/restaurar.sh` (verifica integridad, pide confirmación, no escribe en Supabase por defecto) | `control7-respaldo-restauracion.txt`: respaldo y restauración en base de prueba con 44 tablas y 1.199 filas idénticas |
+| 8 | Clave de IA solo en la API y el asesor confirma | `GEMINI_API_KEY` y `ANTHROPIC_API_KEY` solo en el servidor. La IA propone urgencia y borrador; nada sale sin que el asesor lo revise y pulse Enviar. Límite: 20 análisis por minuto en la bandeja; 15 por minuto y 150 por día en el asistente | `control8-confirmacion.png`: borrador en la bandeja antes de enviar |
+
+## Al publicar
+
+| Requisito | Estado | Evidencia |
+|-----------|--------|-----------|
+| HTTPS | Vercel sirve solo HTTPS | `publicar-https.png` (candado en carsystem360.vercel.app) |
+| Base sin exponer | Supabase con RLS en las 44 tablas; la app entra con la cadena del servidor, nunca desde el navegador | `publicar-rls.png` (Supabase → Table Editor, RLS activo) |
+| 2FA en GitHub, Vercel y Supabase | Lo activa cada titular de cuenta | `2fa-github.png`, `2fa-vercel.png`, `2fa-supabase.png` |
+| Alerta de presupuesto de la IA | Límite de gasto en la consola de Anthropic; en Google, alerta de presupuesto de Cloud Billing si el proyecto de AI Studio tiene facturación (en el plan gratuito no hay cobro) | `presupuesto-ia.png` |
+| Un comando para arrancar | `./iniciar.sh` o `iniciar.bat` | `arranque-copia-limpia.txt` |
+
+## Límites de peticiones
+
+Ver `docs/evidencias/limites-peticiones.txt`. Son en memoria por instancia de Vercel: frenan abusos básicos sin otro servicio. Si el tráfico crece, el siguiente paso es un almacén compartido (por ejemplo Upstash Redis) o las reglas de límite del firewall de Vercel.

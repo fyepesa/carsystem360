@@ -1,0 +1,12 @@
+# Límite de peticiones · 2026-12-02 · copia limpia local
+Inicio de sesión: 10 intentos por minuto por IP y 10 cada 15 minutos por cuenta (app/api/auth/login).
+Un inicio de sesión correcto seguido de 10 intentos con clave errada desde la misma IP:
+401 401 401 401 401 401 401 401 401 429 429
+→ desde el intento 11 en el mismo minuto la API responde 429 «Demasiados intentos».
+
+Otros límites en el código:
+- Formulario público /api/publico/solicitudes: 5 cada 10 minutos por IP. Catálogo /api/publico/catalogo: 120 por minuto por IP.
+- Registro de clientes /api/signup: 5 por hora por IP.
+- IA de la bandeja /api/bandeja/[id]/analizar: 20 por minuto por usuario.
+- Asistente IA /api/ia/chat: 15 por minuto y 150 por día por usuario.
+- Power BI /api/indicadores: 60 por minuto.
