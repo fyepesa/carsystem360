@@ -37,3 +37,4 @@ next-env.d.ts
 # respaldos de base de datos (contienen datos personales)
 *.sql
 *.dump
+respaldos/

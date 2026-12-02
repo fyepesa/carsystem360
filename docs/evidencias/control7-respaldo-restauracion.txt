@@ -1,0 +1,18 @@
+# Respaldo y restauración (control 7) · 2026-12-02 · base local con los datos de la entrega
+$ RESPALDO_DATABASE_URL=postgresql://postgres@localhost:5432/cs scripts/respaldo.sh
+✔ Respaldo listo: 172K, 44 tablas con datos, SHA-256 5ca3c638a49121e7b72bd2c40b27039a976f90abf8db9bc59c41effc5d3eb56d
+
+$ CONFIRMAR=cs_prueba scripts/restaurar.sh respaldos/carsystem360-20261202-230638.dump postgresql://postgres@localhost:5432/cs_prueba
+✔ Integridad verificada (SHA-256).
+✔ Restauración terminada. Conteo de control:
+  Usuarios 8 · Clientes 19 · Productos 12 · Cotizaciones 103 · Auditoría 28
+
+Comparación origen y restaurada (tablas del esquema public, filas totales):
+  cs         44 tablas, 1.199 filas
+  cs_prueba  44 tablas, 1.199 filas   → idénticas
+
+$ scripts/restaurar.sh <respaldo> postgresql://...pooler.supabase.com:5432/postgres
+✖ El destino es Supabase (aws-0-sa-east-1.pooler.supabase.com). Restaure primero en una base de prueba.
+
+$ scripts/restaurar.sh <respaldo alterado en un byte>
+✖ El SHA-256 no coincide: el respaldo está dañado o fue modificado.

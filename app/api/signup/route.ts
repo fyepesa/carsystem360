@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import bcrypt from 'bcryptjs';
 import { z } from 'zod';
 import { prisma } from '@/lib/db';
+import { rateLimit, clientIp } from '@/lib/rate-limit';
 
 export const dynamic = 'force-dynamic';
 
@@ -19,6 +20,8 @@ const schema = z.object({
 
 /** Autorregistro exclusivo para clientes. Los usuarios internos los crea un administrador. */
 export async function POST(req: Request) {
+  const rl = rateLimit(`registro:${clientIp(req)}`, 5, 60 * 60_000);
+  if (!rl.ok) return NextResponse.json({ error: `Demasiados registros desde esta conexión. Intente en ${Math.ceil(rl.retryAfterSec / 60)} min.` }, { status: 429 });
   let raw: unknown;
   try {
     raw = await req.json();

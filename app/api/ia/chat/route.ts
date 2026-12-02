@@ -3,6 +3,7 @@ import { z } from 'zod'
 import { apiGuard, audit } from '@/lib/authz'
 import { parseBody, badRequest } from '@/lib/api'
 import { buildBusinessContext } from '@/lib/ai-context'
+import { rateLimit } from '@/lib/rate-limit'
 
 export const dynamic = 'force-dynamic'
 export const maxDuration = 120
@@ -32,6 +33,10 @@ Puedes redactar mensajes para clientes (WhatsApp, correo) con tono cordial y pro
 export async function POST(req: Request) {
   const g = await apiGuard('ai.use')
   if (!g.ok) return g.response
+  // Controla el gasto de la IA: 15 preguntas por minuto y 150 por día por usuario.
+  const porMinuto = rateLimit(`ia-chat:${g.user.id}`, 15, 60_000)
+  const porDia = porMinuto.ok ? rateLimit(`ia-chat-dia:${g.user.id}`, 150, 24 * 3_600_000) : porMinuto
+  if (!porDia.ok) return badRequest(`Llegó al límite de consultas a la IA. Intente en ${porDia.retryAfterSec} s.`, 429)
   const body = await parseBody(req, schema)
   if (!body.ok) return body.response
   if (!process.env.ANTHROPIC_API_KEY) return badRequest('El servicio de IA no está configurado.', 503)
