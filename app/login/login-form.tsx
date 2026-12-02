@@ -19,7 +19,9 @@ const DEMO_ACCOUNTS: { role: string; email: string }[] = [
   { role: 'Marketing', email: 'marketing@carsystem.com' },
   { role: 'Cliente (portal)', email: 'cliente@carsystem.com' },
 ]
-const DEMO_PASSWORD = 'Demo360*2026'
+// El panel de cuentas demo solo aparece si se activa explícitamente (nunca en producción con datos reales).
+const DEMO_PASSWORD = process.env.NEXT_PUBLIC_DEMO_PASSWORD ?? ''
+const SHOW_DEMO = process.env.NEXT_PUBLIC_SHOW_DEMO_ACCOUNTS === 'true' && DEMO_PASSWORD !== ''
 
 const NOTICES: Record<string, { tone: 'info' | 'warn' | 'error'; icon: typeof Info; text: string }> = {
   sesion: { tone: 'warn', icon: Clock, text: 'Su sesión expiró o no ha iniciado sesión. Ingrese nuevamente para continuar.' },
@@ -154,6 +156,7 @@ export function LoginForm({ motivo, callbackUrl, errorCode }: { motivo: string; 
         </Link>
       </p>
 
+      {SHOW_DEMO && (
       <div className="mt-8 rounded-xl bg-muted/60 p-1">
         <button
           type="button"
@@ -191,6 +194,7 @@ export function LoginForm({ motivo, callbackUrl, errorCode }: { motivo: string; 
           </div>
         )}
       </div>
+      )}
     </div>
   )
 }
