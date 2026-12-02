@@ -150,6 +150,7 @@ export function ActionDialog({
                         defaultValue={f.defaultValue}
                         placeholder={f.placeholder}
                         min={f.type === 'number' ? (f.min ?? 0) : undefined}
+                        step={f.type === 'number' ? 'any' : undefined}
                         autoComplete={f.type === 'password' ? 'new-password' : 'off'}
                       />
                     )}

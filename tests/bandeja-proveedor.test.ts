@@ -56,4 +56,17 @@ describe('Proveedor Gemini (simulado)', () => {
     expect(r.proveedor).toBe('reglas')
     expect(r.errores[0]).toContain('429')
   })
+
+  it('12. Ante «alta demanda» (503) reintenta y responde con Gemini', async () => {
+    vi.stubEnv('GEMINI_API_KEY', 'test-key')
+    vi.stubEnv('ANTHROPIC_API_KEY', '')
+    const busy = () => new Response(JSON.stringify({ error: { status: 'UNAVAILABLE', message: 'high demand' } }), { status: 503 })
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(busy())
+      .mockResolvedValueOnce(geminiReply({ urgencia: 'MEDIA', justificacion: 'Taller.', borrador: 'Buen día. Gracias por escribirnos. Recibimos su solicitud de pastillas para Mazda 3 2019; en este momento no hay existencias suficientes y un asesor le confirmará disponibilidad y precio por este medio.' }))
+    vi.stubGlobal('fetch', fetchMock)
+    const r = await triageCase(c)
+    expect(r.proveedor).toBe('gemini')
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+  })
 })

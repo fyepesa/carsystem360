@@ -44,9 +44,13 @@ Nunca subas archivos `.env` al repositorio.
 
 Reglas de precio: el precio de venta siempre sale del catálogo (el navegador no puede enviarlo); los descuentos requieren `quotes.approve_discount` y no pueden bajar del margen mínimo (`precios.margen_minimo_pct`, 20 % por defecto). Solo **Gerencia** cambia precios de lista (`catalog.price`), y cada cambio queda en auditoría con precio anterior, nuevo y motivo.
 
-Pruebas: `yarn test` (Vitest: reglas de precio con datos reales del expediente, urgencia de la bandeja, tres ataques de manipulación y proveedor de IA simulado).
+Pruebas: `yarn test` (Vitest: reglas de precio con datos reales del expediente, urgencia de la bandeja, tres ataques de manipulación, proveedor de IA simulado e indicadores con la línea base del expediente).
 
 Variables de la IA: `GEMINI_API_KEY` (Google AI Studio, plan gratuito) y opcional `GEMINI_MODEL`. Sin clave de Gemini se usa Claude (`ANTHROPIC_API_KEY`) y, si tampoco hay, reglas con plantilla segura.
+
+## Indicadores (fase 3 del MVP)
+
+**Inteligencia de Negocios → Indicadores del MVP (9 KPI)** (`/admin/bi?vista=indicadores`) muestra los 9 indicadores de la guía con **línea base** (expediente histórico), **meta** y valor **actual** (solo lo registrado por el MVP), con semáforo: verde cumple la meta, amarillo mejora la línea base sin llegar a la meta, rojo por debajo, gris sin datos. Gerencia y Administración ajustan cada meta desde la misma página (permiso `kpi.goals`, queda en `SystemSetting` como `kpi.meta.<id>` y en auditoría). Power BI lee `/api/indicadores` en solo lectura con `BI_READONLY_TOKEN`: ver `docs/powerbi.md`.
 
 ## Base de datos
 

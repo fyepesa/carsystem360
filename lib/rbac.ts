@@ -130,6 +130,7 @@ export const PERMISSIONS = {
   'purchasing.manage': { module: 'Proveedores y compras', description: 'Gestionar órdenes de compra' },
 
   'bi.view': { module: 'Inteligencia de negocios', description: 'Consultar análisis de negocio' },
+  'kpi.goals': { module: 'Inteligencia de negocios', description: 'Fijar las metas de los indicadores' },
 
   'ai.view': { module: 'IA y automatizaciones', description: 'Ver automatizaciones' },
   'ai.use': { module: 'IA y automatizaciones', description: 'Usar asistentes de IA' },
@@ -161,7 +162,7 @@ export const ROLE_PERMISSIONS: Record<RoleCode, PermissionCode[]> = {
     'quotes.view', 'quotes.view_all', 'quotes.approve_discount',
     'orders.view', 'orders.view_all', 'orders.cancel',
     'logistics.view', 'comms.view', 'marketing.view', 'pqr.view', 'purchasing.view',
-    'bi.view', 'ai.view', 'ai.use',
+    'bi.view', 'kpi.goals', 'ai.view', 'ai.use',
     'users.view', 'settings.view', 'audit.view',
   ],
   COORDINACION: [

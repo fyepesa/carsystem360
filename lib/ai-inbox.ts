@@ -31,9 +31,27 @@ const GEMINI_SCHEMA = {
 }
 
 async function callGemini(caseText: string): Promise<{ out: TriageOutput; model: string }> {
+  // Modelo principal y alterno (GEMINI_FALLBACK_MODEL). Ante «alta demanda» (503) o cuota (429) se reintenta una vez.
+  const models = [process.env.GEMINI_MODEL || 'gemini-3.8-flash', process.env.GEMINI_FALLBACK_MODEL || 'gemini-3.6-flash']
+  const errors: string[] = []
+  for (const model of [...new Set(models)]) {
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        return await callGeminiModel(caseText, model)
+      } catch (e) {
+        const msg = e instanceof Error ? e.message : 'error'
+        errors.push(msg)
+        if (!/HTTP (429|500|503)/.test(msg)) break
+        if (attempt === 0) await new Promise((r) => setTimeout(r, 1500))
+      }
+    }
+  }
+  throw new Error(errors.join(' | ').slice(0, 600))
+}
+
+async function callGeminiModel(caseText: string, model: string): Promise<{ out: TriageOutput; model: string }> {
   const key = process.env.GEMINI_API_KEY
   if (!key) throw new Error('GEMINI_API_KEY no configurada')
-  const model = process.env.GEMINI_MODEL || 'gemini-3.8-flash'
   const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
