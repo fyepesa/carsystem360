@@ -28,8 +28,23 @@ yarn dev                # http://localhost:3000
 | `NEXTAUTH_URL` | URL pública de la app |
 | `ANTHROPIC_API_KEY` | Clave de la API de Claude para el asistente (`/admin/ia`). Sin ella el módulo responde "no configurado" |
 | `ANTHROPIC_MODEL` | Opcional. Modelo de Claude; por defecto `claude-opus-5-5` |
+| `MAKE_WEBHOOK_URL` | Webhook del escenario de Make que envía el correo de la cotización automática y avisa a asesores. Sin ella la cotización se crea igual y el evento queda como `NO_CONFIGURADO` |
 
 Nunca subas archivos `.env` al repositorio.
+
+## Flujo de venta (fase 1 del MVP)
+
+| Paso | Dónde | Qué pasa |
+|------|-------|----------|
+| 1. Catálogo | `/catalogo` (público) → `GET /api/publico/catalogo?marca=&linea=&anio=&q=` | 12 referencias con precio de lista y existencias disponibles, filtradas por marca, línea y año |
+| 2. Solicitud | `/solicitar?sku=FR-101&c=WA-CMP01` → `POST /api/publico/solicitudes` | Nombre, teléfono, correo, tipo de cliente, canal, autorización Ley 1581 (obligatoria) y de seguimiento (opcional). Límite de 5 solicitudes por IP cada 10 min |
+| 3. Respuesta automática | API | Con existencias: precio del catálogo, vigencia (`cotizaciones.vigencia_dias`), hora de entrada y de envío, cotización `ENVIADA` y aviso a Make para el correo |
+| 4. Sin existencias | `/admin/atencion` | Queda ABIERTA para el asesor, con notificación a Asesor y Coordinación |
+| 5. Cierre | `/admin/cotizaciones` → **Cerrar** → `POST /api/cotizaciones/[id]/cerrar` | Ganada: genera el pedido y reserva el stock (bajan las existencias disponibles). Perdida: motivo obligatorio |
+
+Reglas de precio: el precio de venta siempre sale del catálogo (el navegador no puede enviarlo); los descuentos requieren `quotes.approve_discount` y no pueden bajar del margen mínimo (`precios.margen_minimo_pct`, 20 % por defecto). Solo **Gerencia** cambia precios de lista (`catalog.price`), y cada cambio queda en auditoría con precio anterior, nuevo y motivo.
+
+Pruebas: `yarn test` (Vitest, reglas de precio con datos reales del expediente).
 
 ## Base de datos
 

@@ -51,9 +51,9 @@ export const QUOTATION_STATUS_OPTIONS = [
   { value: 'COTIZADA', label: 'Cotizada' },
   { value: 'ENVIADA', label: 'Enviada' },
   { value: 'EN_SEGUIMIENTO', label: 'En seguimiento' },
-  { value: 'ACEPTADA', label: 'Aceptada' },
-  { value: 'RECHAZADA', label: 'Rechazada' },
 ] as const;
+// ACEPTADA y RECHAZADA no se fijan a mano: se llega a ellas con "Cerrar" (ganada → pedido y reserva de stock;
+// perdida → motivo obligatorio). Ver /api/cotizaciones/[id]/cerrar.
 export const QUOTATION_SETTABLE = QUOTATION_STATUS_OPTIONS.map((s) => s.value) as [string, ...string[]];
 
 // Pedidos: transiciones manuales permitidas (DESPACHADO/ENTREGADO se manejan con acciones dedicadas).
@@ -71,3 +71,9 @@ export const PAYMENT_METHODS = ['Efectivo', 'Transferencia', 'Tarjeta', 'Datáfo
 export const PURCHASE_STATUS = ['BORRADOR', 'ENVIADA', 'RECIBIDA', 'CANCELADA'] as const;
 
 export const opts = (list: readonly string[]) => list.map((v) => ({ value: v, label: v }));
+
+// Formulario público de solicitud: canal por el que el cliente llegó o prefiere la respuesta.
+export const SOLICITUD_CHANNELS = ['WhatsApp', 'Correo', 'Teléfono', 'Instagram', 'Facebook', 'Google', 'Portal web'] as const;
+
+// Motivos de pérdida (cotizaciones.csv). Cerrar una cotización como perdida exige uno de ellos.
+export const LOSS_REASONS = ['Precio', 'Compró a competidor', 'Respuesta tardía', 'Sin disponibilidad', 'Sin seguimiento', 'Cliente desistió', 'Otro'] as const;

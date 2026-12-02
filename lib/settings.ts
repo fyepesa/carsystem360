@@ -10,6 +10,7 @@ const intRange = (min: number, max: number, unit: string) => (v: string) =>
 export const SETTING_RULES: Record<string, Rule> = {
   'impuestos.iva': { label: 'Tarifa de IVA (%)', check: intRange(0, 100, '(%)') },
   'cotizaciones.vigencia_dias': { label: 'Vigencia de cotizaciones', check: intRange(1, 365, 'días') },
+  'precios.margen_minimo_pct': { label: 'Margen mínimo sobre el precio neto (%)', check: intRange(0, 90, '(%)') },
   moneda: { label: 'Moneda', check: (v) => (/^[A-Z]{3}$/.test(v) ? null : 'Use el código ISO de 3 letras, p. ej. COP.') },
 }
 
@@ -30,4 +31,10 @@ export async function getSetting(key: string, fallback: string): Promise<string>
 export async function quoteValidityDays(): Promise<number> {
   const n = Number(await getSetting('cotizaciones.vigencia_dias', '15'))
   return Number.isInteger(n) && n > 0 ? n : 15
+}
+
+/** Margen mínimo (%) que ningún descuento ni regla de precio puede romper (parámetro precios.margen_minimo_pct). */
+export async function minMarginPct(): Promise<number> {
+  const n = Number(await getSetting('precios.margen_minimo_pct', '20'))
+  return Number.isFinite(n) && n >= 0 && n < 100 ? n : 20
 }

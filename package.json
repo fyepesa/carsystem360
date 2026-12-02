@@ -6,6 +6,7 @@
     "build": "prisma generate && next build",
     "start": "next start",
     "lint": "eslint .",
+    "test": "vitest run",
     "postinstall": "prisma generate"
   },
   "prisma": {
@@ -33,7 +34,8 @@
     "tailwindcss-animate": "1.0.7",
     "ts-node": "10.9.2",
     "tsx": "4.20.3",
-    "typescript": "5.6.3"
+    "typescript": "5.6.3",
+    "vitest": "3.2.4"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "1.16.0",

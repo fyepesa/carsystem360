@@ -155,6 +155,12 @@ export function LoginForm({ motivo, callbackUrl, errorCode }: { motivo: string; 
           Regístrese aquí
         </Link>
       </p>
+      <p className="mt-2 text-center text-sm text-muted-foreground">
+        ¿Solo quiere cotizar?{' '}
+        <Link href="/catalogo" className="font-semibold text-electric hover:underline">
+          Vea el catálogo sin registrarse
+        </Link>
+      </p>
 
       {SHOW_DEMO && (
       <div className="mt-8 rounded-xl bg-muted/60 p-1">

@@ -4,7 +4,7 @@ import { prisma } from '@/lib/db'
 import { hasPermission } from '@/lib/rbac'
 import { formatCOP, formatDate } from '@/lib/format'
 import { customerOptions, ownEmployeeCode } from '@/lib/scope'
-import { QUOTATION_CHANNELS, QUOTATION_STATUS_OPTIONS, opts } from '@/lib/catalogs'
+import { LOSS_REASONS, QUOTATION_CHANNELS, QUOTATION_STATUS_OPTIONS, opts } from '@/lib/catalogs'
 import { ActionDialog } from '@/components/admin/action-dialog'
 import { LineItemsDialog } from '@/components/admin/line-items-dialog'
 import { DataTable, LoadError, ModuleHeader, Pill, RoleActions } from '@/components/admin/module-ui'
@@ -42,11 +42,12 @@ export default async function CotizacionesPage() {
   async function load() {
     const code = scoped ? (await ownEmployeeCode(user)) ?? '__sin_codigo__' : null
     return prisma.quotation.findMany({
-      where: { deletedAt: null, ...(code ? { advisorCode: code } : {}) },
+      // El asesor ve las suyas y las automáticas que aún no tienen asesor (para poder cerrarlas).
+      where: { deletedAt: null, ...(code ? { OR: [{ advisorCode: code }, { advisorCode: null, sourceFile: 'auto' }] } : {}) },
       orderBy: [{ date: 'desc' }, { number: 'desc' }],
       take: 300,
       select: {
-        id: true, number: true, date: true, status: true, advisorCode: true, total: true, channel: true,
+        id: true, number: true, date: true, status: true, advisorCode: true, total: true, channel: true, sourceFile: true, lossReason: true,
         customer: { select: { code: true, name: true } }, order: { select: { number: true } }, _count: { select: { items: true } },
       },
     })
@@ -115,12 +116,20 @@ export default async function CotizacionesPage() {
                 <span key="d" className="whitespace-nowrap text-xs">{formatDate(q.date)}</span>,
                 <span key="c" className="text-xs">{q.customer ? `${q.customer.code} · ${q.customer.name}` : 'Mostrador'}</span>,
                 <span key="ch" className="text-xs">{q.channel}</span>,
-                <div key="s" className="space-y-1"><Pill tone={st.tone}>{st.label}</Pill>{q.order && <p className="text-xs text-muted-foreground">Pedido {q.order.number}</p>}</div>,
+                <div key="s" className="space-y-1"><Pill tone={st.tone}>{st.label}</Pill>{q.order && <p className="text-xs text-muted-foreground">Pedido {q.order.number}</p>}{q.lossReason && <p className="text-xs text-muted-foreground">Motivo: {q.lossReason}</p>}{q.sourceFile === 'auto' && <Pill tone="electric">Automática</Pill>}</div>,
                 <span key="t" className="whitespace-nowrap text-xs font-semibold">{formatCOP(Number(q.total))}</span>,
                 <div key="a" className="flex flex-wrap gap-2">
                   {canEdit && q.status !== 'CONVERTIDA' && (
                     <ActionDialog label="Estado" title={`Cambiar estado de ${q.number}`} endpoint={`/api/cotizaciones/${q.id}`} method="PATCH" icon="check" variant="outline" size="sm" submitLabel="Guardar"
                       fields={[{ name: 'status', label: 'Nuevo estado', type: 'select', required: true, options: [...QUOTATION_STATUS_OPTIONS], defaultValue: q.status }, { name: 'note', label: 'Nota', type: 'textarea' }]} />
+                  )}
+                  {canEdit && !['CONVERTIDA', 'RECHAZADA', 'VENCIDA'].includes(q.status) && (
+                    <ActionDialog label="Cerrar" title={`Cerrar ${q.number}`} description="Ganada: genera el pedido y reserva el stock (bajan las existencias disponibles). Perdida: el motivo es obligatorio." endpoint={`/api/cotizaciones/${q.id}/cerrar`} icon="check" size="sm" submitLabel="Cerrar cotización"
+                      fields={[
+                        { name: 'resultado', label: 'Resultado', type: 'select', required: true, options: [{ value: 'GANADA', label: 'Ganada (venta)' }, { value: 'PERDIDA', label: 'Perdida' }] },
+                        { name: 'motivo', label: 'Motivo de pérdida (obligatorio si se perdió)', type: 'select', options: opts(LOSS_REASONS), placeholder: 'Seleccione…' },
+                        { name: 'nota', label: 'Nota', type: 'textarea' },
+                      ]} />
                   )}
                   {canConvert && q.status === 'ACEPTADA' && !q.order && (
                     <ActionDialog label="Convertir" title={`Convertir ${q.number} en pedido`} description="Se creará un pedido confirmado y se reservará el stock de cada producto." endpoint={`/api/cotizaciones/${q.id}/convertir`} icon="check" size="sm" submitLabel="Convertir en pedido" fields={[]} />
