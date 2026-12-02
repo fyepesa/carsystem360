@@ -130,6 +130,7 @@ export const PERMISSIONS = {
   'purchasing.manage': { module: 'Proveedores y compras', description: 'Gestionar órdenes de compra' },
 
   'bi.view': { module: 'Inteligencia de negocios', description: 'Consultar análisis de negocio' },
+  'kpi.goals': { module: 'Inteligencia de negocios', description: 'Fijar las metas de los indicadores' },
 
   'ai.view': { module: 'IA y automatizaciones', description: 'Ver automatizaciones' },
   'ai.use': { module: 'IA y automatizaciones', description: 'Usar asistentes de IA' },
@@ -161,7 +162,7 @@ export const ROLE_PERMISSIONS: Record<RoleCode, PermissionCode[]> = {
     'quotes.view', 'quotes.view_all', 'quotes.approve_discount',
     'orders.view', 'orders.view_all', 'orders.cancel',
     'logistics.view', 'comms.view', 'marketing.view', 'pqr.view', 'purchasing.view',
-    'bi.view', 'ai.view', 'ai.use',
+    'bi.view', 'kpi.goals', 'ai.view', 'ai.use',
     'users.view', 'settings.view', 'audit.view',
   ],
   COORDINACION: [
@@ -231,6 +232,7 @@ export const NAV_SECTIONS: NavSection[] = [
   { key: 'marketing', label: 'Marketing y Campañas', href: '/admin/marketing', icon: 'Megaphone', permission: 'marketing.view', status: 'funcional' },
   { key: 'pqr', label: 'PQR y Garantías', href: '/admin/pqr', icon: 'AlertCircle', permission: 'pqr.view', status: 'funcional' },
   { key: 'purchasing', label: 'Proveedores y Compras', href: '/admin/compras', icon: 'Building', permission: 'purchasing.view', status: 'funcional' },
+  { key: 'kpi', label: 'Indicadores (9 KPI)', href: '/admin/indicadores', icon: 'Gauge', permission: 'bi.view', status: 'funcional' },
   { key: 'bi', label: 'Inteligencia de Negocios', href: '/admin/bi', icon: 'BarChart3', permission: 'bi.view', status: 'funcional' },
   { key: 'ai', label: 'IA y Automatizaciones', href: '/admin/ia', icon: 'Bot', permission: 'ai.use', status: 'funcional' },
   { key: 'users', label: 'Usuarios y Roles', href: '/admin/usuarios', icon: 'Shield', permission: 'users.view', status: 'funcional' },
