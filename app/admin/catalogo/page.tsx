@@ -17,6 +17,7 @@ const yesNoOpts = [
 export default async function CatalogoPage() {
   const user = await requireStaff('catalog.view', '/admin/catalogo')
   const canManage = hasPermission(user.role, 'catalog.manage')
+  const canPrice = hasPermission(user.role, 'catalog.price')
 
   let products: Awaited<ReturnType<typeof loadProducts>> = []
   let categories: { id: string; name: string }[] = []
@@ -83,14 +84,14 @@ export default async function CatalogoPage() {
           ) : undefined
         }
       />
-      <RoleActions items={[{ label: 'Consultar catálogo', allowed: true }, { label: 'Crear y editar productos', allowed: canManage }]} />
+      <RoleActions items={[{ label: 'Consultar catálogo', allowed: true }, { label: 'Crear y editar productos', allowed: canManage }, { label: 'Cambiar precios de lista', allowed: canPrice }]} />
       {failed ? (
         <LoadError what="el catálogo" />
       ) : (
         <DataTable
           title={`Productos (${products.length})`}
           subtitle={lowStock > 0 ? `${lowStock} producto(s) en o bajo el stock mínimo.` : 'Todos los productos sobre el stock mínimo.'}
-          columns={['SKU', 'Producto', 'Categoría', 'Precio', 'Stock', 'Estado', ...(canManage ? ['Acción'] : [])]}
+          columns={['SKU', 'Producto', 'Categoría', 'Precio', 'Stock', 'Estado', ...(canManage || canPrice ? ['Acción'] : [])]}
           minWidth={980}
           empty="No hay productos registrados."
           rows={products.map((p) => {
@@ -104,8 +105,18 @@ export default async function CatalogoPage() {
                 <span key="p" className="whitespace-nowrap text-xs font-semibold">{formatCOP(Number(p.price))}</span>,
                 <div key="k" className="text-xs"><span className={low ? 'font-semibold text-destructive' : ''}>{formatInt(p.stockOnHand)}</span>{p.stockReserved > 0 && <span className="text-muted-foreground"> ({formatInt(p.stockReserved)} res.)</span>}{low && <Pill tone="red">Bajo mínimo</Pill>}</div>,
                 <div key="e" className="flex flex-wrap gap-1">{p.active ? <Pill tone="turquoise">Activo</Pill> : <Pill tone="muted">Inactivo</Pill>}{p.published ? <Pill tone="electric">Publicado</Pill> : <Pill tone="orange">Oculto</Pill>}</div>,
-                ...(canManage
+                ...(canManage || canPrice
                   ? [
+                      <div key="acc" className="flex flex-wrap gap-2">
+                      {canPrice && (
+                        <ActionDialog label="Precio" title={`Cambiar precio de ${p.sku}`} description={`Precio actual: ${formatCOP(Number(p.price))}${p.cost !== null ? ` · costo ${formatCOP(Number(p.cost))}` : ''}. El nuevo precio debe respetar el margen mínimo.`}
+                          endpoint={`/api/catalogo/productos/${p.id}/precio`} method="PATCH" icon="check" variant="outline" size="sm" submitLabel="Cambiar precio"
+                          fields={[
+                            { name: 'price', label: 'Nuevo precio (COP, sin IVA)', type: 'number', min: 0, required: true, defaultValue: String(Number(p.price)) },
+                            { name: 'reason', label: 'Motivo del cambio', type: 'textarea', required: true },
+                          ]} />
+                      )}
+                      {canManage && (
                       <ActionDialog key="ed" label="Editar" title={`Editar ${p.sku}`} endpoint={`/api/catalogo/productos/${p.id}`} method="PATCH" icon="check" variant="outline" size="sm"
                         submitLabel="Guardar cambios"
                         fields={[
@@ -113,7 +124,6 @@ export default async function CatalogoPage() {
                           { name: 'categoryId', label: 'Categoría', type: 'select', required: true, options: catOpts, defaultValue: p.categoryId },
                           { name: 'brand', label: 'Marca', defaultValue: p.brand ?? '' },
                           { name: 'supplierId', label: 'Proveedor', type: 'select', options: supOpts, defaultValue: p.supplierId ?? '' },
-                          { name: 'price', label: 'Precio (COP)', type: 'number', min: 0, required: true, defaultValue: String(Number(p.price)) },
                           { name: 'cost', label: 'Costo (COP)', type: 'number', min: 0, defaultValue: p.cost !== null ? String(Number(p.cost)) : '' },
                           { name: 'taxRate', label: 'IVA (%)', type: 'number', min: 0, defaultValue: String(Number(p.taxRate)) },
                           { name: 'minStock', label: 'Stock mínimo', type: 'number', min: 0, defaultValue: String(p.minStock) },
@@ -121,7 +131,9 @@ export default async function CatalogoPage() {
                           { name: 'active', label: 'Activo', type: 'select', options: yesNoOpts, defaultValue: p.active ? 'si' : 'no' },
                           { name: 'compatibilityText', label: 'Compatibilidad (texto)', type: 'textarea', defaultValue: p.compatibilityText ?? '' },
                           { name: 'description', label: 'Descripción', type: 'textarea', defaultValue: p.description ?? '' },
-                        ]} />,
+                        ]} />
+                      )}
+                      </div>,
                     ]
                   : []),
               ],

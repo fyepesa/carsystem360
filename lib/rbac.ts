@@ -86,6 +86,7 @@ export const PERMISSIONS = {
 
   'catalog.view': { module: 'Catálogo y productos', description: 'Consultar catálogo y compatibilidad' },
   'catalog.manage': { module: 'Catálogo y productos', description: 'Crear y editar productos y compatibilidades' },
+  'catalog.price': { module: 'Catálogo y productos', description: 'Cambiar precios de lista (solo gerencia)' },
 
   'inventory.view': { module: 'Inventario', description: 'Consultar existencias y movimientos' },
   'inventory.move': { module: 'Inventario', description: 'Registrar entradas y salidas' },
@@ -147,14 +148,15 @@ export const PERMISSIONS = {
 export type PermissionCode = keyof typeof PERMISSIONS;
 export const PERMISSION_CODES = Object.keys(PERMISSIONS) as PermissionCode[];
 
-const STAFF_PERMISSIONS = PERMISSION_CODES.filter((p: PermissionCode) => p !== 'portal.own');
+// El administrador técnico no cambia precios: es una decisión exclusiva de gerencia (control 2 del reto).
+const STAFF_PERMISSIONS = PERMISSION_CODES.filter((p: PermissionCode) => p !== 'portal.own' && p !== 'catalog.price');
 
 export const ROLE_PERMISSIONS: Record<RoleCode, PermissionCode[]> = {
   ADMIN: STAFF_PERMISSIONS,
   GERENCIA: [
     'dashboard.view', 'dashboard.export',
     'crm.view', 'crm.view_all',
-    'catalog.view',
+    'catalog.view', 'catalog.price',
     'inventory.view', 'inventory.adjust_approve',
     'quotes.view', 'quotes.view_all', 'quotes.approve_discount',
     'orders.view', 'orders.view_all', 'orders.cancel',

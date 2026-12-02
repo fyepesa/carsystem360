@@ -6,7 +6,8 @@ import { badRequest, nextCode, optDate, optText, parseBody, serverError, withCod
 import { computeLines, itemsSchema } from '@/lib/pricing'
 import { customerInScope, ownEmployeeCode } from '@/lib/scope'
 import { QUOTATION_CHANNELS } from '@/lib/catalogs'
-import { quoteValidityDays } from '@/lib/settings'
+import { minMarginPct, quoteValidityDays } from '@/lib/settings'
+import { hasPermission } from '@/lib/rbac'
 
 export const dynamic = 'force-dynamic'
 
@@ -34,7 +35,9 @@ export async function POST(req: Request) {
       if (!c) return badRequest('El cliente no existe o no está en su cartera.')
     }
     const advisorCode = await ownEmployeeCode(g.user)
-    const computed = await computeLines(prisma, d.items, true)
+    const computed = await computeLines(prisma, d.items, {
+      mode: 'sale', withTax: true, allowDiscount: hasPermission(g.user.role, 'quotes.approve_discount'), minMarginPct: await minMarginPct(),
+    })
     if ('error' in computed) return badRequest(computed.error)
     // Sin fecha explícita, la vigencia sale del parámetro del sistema cotizaciones.vigencia_dias.
     const validUntil = d.validUntil ?? new Date(Date.now() + (await quoteValidityDays()) * 86_400_000)

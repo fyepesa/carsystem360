@@ -4,6 +4,8 @@ import { prisma } from '@/lib/db'
 import { apiGuard, audit } from '@/lib/authz'
 import { badRequest, nextCode, optText, parseBody, serverError, withCodeRetry } from '@/lib/api'
 import { computeLines, itemsSchema } from '@/lib/pricing'
+import { hasPermission } from '@/lib/rbac'
+import { minMarginPct } from '@/lib/settings'
 import { customerInScope } from '@/lib/scope'
 
 export const dynamic = 'force-dynamic'
@@ -30,9 +32,10 @@ export async function POST(req: Request) {
       const c = await customerInScope(g.user, d.customerId)
       if (!c) return badRequest('El cliente no existe o no está en su cartera.')
     }
+    const pricing = { mode: 'sale' as const, withTax: true, allowDiscount: hasPermission(g.user.role, 'quotes.approve_discount'), minMarginPct: await minMarginPct() }
     const result = await withCodeRetry(() =>
       prisma.$transaction(async (tx) => {
-        const computed = await computeLines(tx, d.items, true)
+        const computed = await computeLines(tx, d.items, pricing)
         if ('error' in computed) throw new StockError(computed.error)
         for (const l of computed.lines) {
           const available = l.stockOnHand - l.stockReserved

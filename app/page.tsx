@@ -9,5 +9,6 @@ export default async function Home() {
   const state = await getUserState()
   if (state.status === 'ok') redirect(homeFor(state.user.role))
   if (state.status === 'inactive') redirect('/login?motivo=inactivo')
-  redirect('/login')
+  // Visitantes sin sesión: catálogo público (clientes). El personal entra por "Ingresar".
+  redirect('/catalogo')
 }

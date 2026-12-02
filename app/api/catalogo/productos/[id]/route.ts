@@ -3,6 +3,7 @@ import { z } from 'zod'
 import { prisma } from '@/lib/db'
 import { apiGuard, audit } from '@/lib/authz'
 import { badRequest, optText, parseBody, reqText, serverError } from '@/lib/api'
+import { hasPermission } from '@/lib/rbac'
 
 export const dynamic = 'force-dynamic'
 
@@ -15,7 +16,8 @@ const schema = z.object({
   supplierId: optText(40),
   description: optText(400),
   compatibilityText: optText(400),
-  price: z.coerce.number({ error: 'El precio debe ser un número.' }).min(0, { message: 'El precio no puede ser negativo.' }).max(1_000_000_000),
+  // Opcional: el precio de lista se cambia en /precio (solo gerencia). Si llega distinto al actual sin permiso, se rechaza.
+  price: z.coerce.number({ error: 'El precio debe ser un número.' }).min(0, { message: 'El precio no puede ser negativo.' }).max(1_000_000_000).optional(),
   cost: z.coerce.number().min(0).max(1_000_000_000).optional(),
   taxRate: z.coerce.number().min(0).max(100),
   minStock: z.coerce.number().int().min(0).max(1_000_000),
@@ -33,8 +35,13 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
   const d = body.data
 
   try {
-    const existing = await prisma.product.findFirst({ where: { id, deletedAt: null }, select: { id: true, sku: true } })
+    const existing = await prisma.product.findFirst({ where: { id, deletedAt: null }, select: { id: true, sku: true, price: true } })
     if (!existing) return badRequest('El producto no existe.', 404)
+    const priceChanged = d.price !== undefined && d.price !== Number(existing.price)
+    if (priceChanged && !hasPermission(g.user.role, 'catalog.price')) {
+      await audit(g.user, 'INTENTO_CAMBIO_PRECIO_DENEGADO', 'Product', id, { sku: existing.sku, precioActual: Number(existing.price), precioIntentado: d.price })
+      return badRequest('Solo gerencia puede cambiar precios de lista.', 403)
+    }
     const category = await prisma.productCategory.findUnique({ where: { id: d.categoryId }, select: { id: true } })
     if (!category) return badRequest('La categoría seleccionada no existe.')
     if (d.supplierId) {
@@ -46,10 +53,10 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
       data: {
         name: d.name, categoryId: d.categoryId, brand: d.brand ?? null, supplierId: d.supplierId ?? null,
         description: d.description ?? null, compatibilityText: d.compatibilityText ?? null,
-        price: d.price, cost: d.cost ?? null, taxRate: d.taxRate, minStock: d.minStock, published: d.published, active: d.active,
+        ...(priceChanged ? { price: d.price } : {}), cost: d.cost ?? null, taxRate: d.taxRate, minStock: d.minStock, published: d.published, active: d.active,
       },
     })
-    await audit(g.user, 'EDITAR_PRODUCTO', 'Product', id, { sku: existing.sku, precio: d.price })
+    await audit(g.user, 'EDITAR_PRODUCTO', 'Product', id, { sku: existing.sku, ...(priceChanged ? { precioAnterior: Number(existing.price), precioNuevo: d.price } : {}) })
     return NextResponse.json({ message: `Producto ${existing.sku} actualizado.` })
   } catch (e) {
     return serverError('Error editando producto', e)

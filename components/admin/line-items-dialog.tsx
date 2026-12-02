@@ -202,7 +202,8 @@ export function LineItemsDialog({
                       <Input type="number" min={1} value={l.quantity} onChange={(e) => setLine(l.key, { quantity: e.target.value })} placeholder="Cant." aria-label="Cantidad" />
                     </div>
                     <div className="col-span-5 sm:col-span-2">
-                      <Input type="number" min={0} value={l.unitPrice} onChange={(e) => setLine(l.key, { unitPrice: e.target.value })} placeholder={priceKind === 'cost' ? 'Costo' : 'Precio'} aria-label="Precio unitario" />
+                      <Input type="number" min={0} value={l.unitPrice} onChange={(e) => setLine(l.key, { unitPrice: e.target.value })} placeholder={priceKind === 'cost' ? 'Costo' : 'Precio'} aria-label="Precio unitario"
+                        readOnly={priceKind === 'price'} title={priceKind === 'price' ? 'Precio de lista del catálogo: solo gerencia lo cambia' : undefined} className={priceKind === 'price' ? 'bg-muted' : undefined} />
                     </div>
                     <div className="col-span-3 sm:col-span-2">
                       <Input type="number" min={0} max={100} value={l.discountPct} onChange={(e) => setLine(l.key, { discountPct: e.target.value })} placeholder="% desc." aria-label="Descuento %" />

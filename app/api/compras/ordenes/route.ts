@@ -28,7 +28,7 @@ export async function POST(req: Request) {
     if (!supplier) return badRequest('El proveedor no existe o está inactivo.')
     const result = await withCodeRetry(() =>
       prisma.$transaction(async (tx) => {
-        const computed = await computeLines(tx, d.items, false)
+        const computed = await computeLines(tx, d.items, { mode: 'purchase' })
         if ('error' in computed) throw new PoError(computed.error)
         const codes = await tx.purchaseOrder.findMany({ select: { number: true } })
         const number = nextCode(codes.map((o) => o.number), 'OC-', 4)
