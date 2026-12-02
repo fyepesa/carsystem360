@@ -110,12 +110,15 @@ export async function buildAlerts(user: CurrentUser): Promise<AlertGroup[]> {
 /** Resumen de negocio en texto plano para el asistente. Solo datos reales del sistema. */
 export async function buildBusinessContext(user: CurrentUser): Promise<string> {
   const can = (p: Parameters<typeof hasPermission>[1]) => hasPermission(user.role, p)
-  const [alerts, products, quoteStatus, orderAgg, campaigns, customers] = await Promise.all([
+  const [alerts, products, quoteStatus, quoteChannel, orderAgg, campaigns, customers] = await Promise.all([
     buildAlerts(user),
     can('catalog.view')
       ? prisma.product.findMany({ where: { deletedAt: null, active: true }, select: { sku: true, name: true, price: true, stockOnHand: true, stockReserved: true, minStock: true, brand: true, category: { select: { name: true } } }, orderBy: { sku: 'asc' } })
       : Promise.resolve([]),
     can('quotes.view') ? prisma.quotation.groupBy({ by: ['status'], where: quoteScope(user), _count: { _all: true }, _sum: { total: true } }) : Promise.resolve([]),
+    can('quotes.view')
+      ? prisma.quotation.groupBy({ by: ['channel', 'status'], where: quoteScope(user), _count: { _all: true }, _sum: { total: true } })
+      : Promise.resolve([]),
     can('orders.view') ? prisma.order.aggregate({ where: { AND: [orderScope(user), { status: { notIn: ['CANCELADO', 'DEVUELTO'] } }] }, _count: { _all: true }, _sum: { total: true } }) : Promise.resolve(null),
     can('marketing.view') ? prisma.campaign.findMany({ select: { code: true, name: true, channel: true, investment: true, salesAttributed: true, salesValueAttributed: true }, orderBy: { code: 'asc' } }) : Promise.resolve([]),
     can('crm.view') ? prisma.customer.count({ where: { deletedAt: null } }) : Promise.resolve(null),
@@ -129,6 +132,20 @@ export async function buildBusinessContext(user: CurrentUser): Promise<string> {
   if (quoteStatus.length) {
     lines.push('Cotizaciones por estado:')
     for (const q of quoteStatus) lines.push(`- ${q.status}: ${q._count._all} (${formatCOP(Number(q._sum.total ?? 0))})`)
+  }
+  if (quoteChannel.length) {
+    // Mismo criterio del dashboard: ganadas = ACEPTADA o CONVERTIDA.
+    const byChannel = new Map<string, { n: number; won: number; total: number }>()
+    for (const q of quoteChannel) {
+      const key = q.channel?.trim() || 'No registrado'
+      const row = byChannel.get(key) ?? { n: 0, won: 0, total: 0 }
+      row.n += q._count._all
+      row.total += Number(q._sum.total ?? 0)
+      if (q.status === 'ACEPTADA' || q.status === 'CONVERTIDA') row.won += q._count._all
+      byChannel.set(key, row)
+    }
+    lines.push('Cotizaciones por canal de entrada (canal | cotizaciones | ganadas | valor cotizado):')
+    for (const [c, r] of [...byChannel].sort((a, b) => b[1].n - a[1].n)) lines.push(`- ${c} | ${r.n} | ${r.won} | ${formatCOP(r.total)}`)
   }
   if (products.length) {
     lines.push('Catálogo (SKU | producto | categoría | marca | precio sin IVA | disponible | mínimo):')
