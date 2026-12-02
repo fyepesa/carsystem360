@@ -4,7 +4,7 @@
 
 | Elemento | Valor |
 |---|---|
-| Proveedor principal | Google Gemini (Google AI Studio, plan gratuito), modelo `GEMINI_MODEL` (por defecto `gemini-2.5-flash`) |
+| Proveedor principal | Google Gemini (Google AI Studio, plan gratuito), modelo `GEMINI_MODEL` (por defecto `gemini-3.8-flash`) |
 | Respaldo | Claude (`ANTHROPIC_MODEL`) si hay `ANTHROPIC_API_KEY`; si ningún proveedor responde, reglas y plantilla segura |
 | Código | `lib/ai-inbox.ts` (llamadas) y `lib/ai-inbox-rules.ts` (instrucciones, reglas y controles) |
 | Registro | Cada análisis queda en `IntegrationEvent` (`provider = 'ia'`) con urgencia, justificación, borrador, alertas, proveedor, modelo y versión de instrucciones |
