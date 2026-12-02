@@ -1,3 +1,4 @@
+import Anthropic from '@anthropic-ai/sdk'
 import { z } from 'zod'
 import { apiGuard, audit } from '@/lib/authz'
 import { parseBody, badRequest } from '@/lib/api'
@@ -6,7 +7,14 @@ import { buildBusinessContext } from '@/lib/ai-context'
 export const dynamic = 'force-dynamic'
 export const maxDuration = 120
 
-const MODEL = 'gpt-5.4-mini'
+// Modelo configurable por variable de entorno; por defecto Claude Opus 5.5.
+const MODEL = process.env.ANTHROPIC_MODEL || 'claude-opus-5-5'
+// Modelos que aceptan el respaldo automático del servidor ante un rechazo (fallbacks: 'default').
+const SUPPORTS_FALLBACK = new Set(['claude-opus-5-5', 'claude-opus-5', 'claude-sonnet-5-5', 'claude-fable-5-1', 'claude-fable-5-2'])
+
+// El cliente lee ANTHROPIC_API_KEY del entorno; nunca se escribe la clave en el código.
+let client: Anthropic | null = null
+const getClient = () => (client ??= new Anthropic())
 const schema = z.object({
   messages: z
     .array(z.object({ role: z.enum(['user', 'assistant']), content: z.string().trim().min(1).max(4000) }))
@@ -26,7 +34,7 @@ export async function POST(req: Request) {
   if (!g.ok) return g.response
   const body = await parseBody(req, schema)
   if (!body.ok) return body.response
-  if (!process.env.ABACUSAI_API_KEY) return badRequest('El servicio de IA no está configurado.', 503)
+  if (!process.env.ANTHROPIC_API_KEY) return badRequest('El servicio de IA no está configurado.', 503)
 
   let context: string
   try {
@@ -36,55 +44,44 @@ export async function POST(req: Request) {
     return badRequest('No se pudo leer la información del negocio para el asistente.', 500)
   }
 
-  const messages = [{ role: 'system', content: `${SYSTEM}\n\nCONTEXTO:\n${context}` }, ...body.data.messages]
-  let upstream: Response
-  try {
-    upstream = await fetch('https://apps.abacus.ai/v1/chat/completions', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${process.env.ABACUSAI_API_KEY}` },
-      body: JSON.stringify({ model: MODEL, messages, stream: true, max_tokens: 1500, temperature: 0.2 }),
-    })
-  } catch (e) {
-    console.error('IA: error de conexión con el modelo', e)
-    return badRequest('No fue posible conectar con el servicio de IA.', 502)
-  }
-  if (!upstream.ok || !upstream.body) {
-    console.error('IA: respuesta no válida del modelo', upstream.status, await upstream.text().catch(() => ''))
-    return badRequest(`El servicio de IA respondió con error (${upstream.status}).`, 502)
-  }
-
   const last = body.data.messages.at(-1)?.content ?? ''
   await audit(g.user, 'CONSULTA_IA', 'Assistant', undefined, { pregunta: last.slice(0, 200) })
 
-  // Convierte el SSE del modelo en texto plano para el navegador.
-  const reader = upstream.body.getReader()
-  const decoder = new TextDecoder()
+  // Respuesta en streaming: se reenvían al navegador solo los fragmentos de texto.
   const encoder = new TextEncoder()
   const stream = new ReadableStream({
     async start(controller) {
-      let partial = ''
       try {
-        while (true) {
-          const { done, value } = await reader.read()
-          if (done) break
-          partial += decoder.decode(value, { stream: true })
-          const lines = partial.split('\n')
-          partial = lines.pop() ?? ''
-          for (const line of lines) {
-            if (!line.startsWith('data: ')) continue
-            const data = line.slice(6).trim()
-            if (data === '[DONE]') continue
-            try {
-              const text = JSON.parse(data)?.choices?.[0]?.delta?.content
-              if (text) controller.enqueue(encoder.encode(text))
-            } catch {
-              // fragmento incompleto: se ignora
-            }
-          }
+        const fallback = SUPPORTS_FALLBACK.has(MODEL)
+        const claude = getClient().beta.messages.stream({
+          model: MODEL,
+          max_tokens: 4000,
+          ...(fallback ? { betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' as const } : {}),
+          thinking: { type: 'adaptive' },
+          output_config: { effort: 'low' },
+          system: [
+            { type: 'text', text: SYSTEM, cache_control: { type: 'ephemeral' } },
+            { type: 'text', text: `CONTEXTO:\n${context}` },
+          ],
+          messages: body.data.messages,
+        })
+        claude.on('text', (delta) => controller.enqueue(encoder.encode(delta)))
+        const final = await claude.finalMessage()
+        if (final.stop_reason === 'refusal') {
+          controller.enqueue(encoder.encode('\n\n[El asistente no puede responder esta solicitud. Reformule la pregunta.]'))
+        } else if (final.stop_reason === 'max_tokens') {
+          controller.enqueue(encoder.encode('\n\n[Respuesta recortada por longitud. Pida un resumen más corto.]'))
         }
       } catch (e) {
-        console.error('IA: error durante la transmisión', e)
-        controller.enqueue(encoder.encode('\n\n[Se interrumpió la respuesta del servicio de IA.]'))
+        if (e instanceof Anthropic.AuthenticationError) console.error('IA: ANTHROPIC_API_KEY inválida')
+        else if (e instanceof Anthropic.RateLimitError) console.error('IA: límite de uso alcanzado')
+        else if (e instanceof Anthropic.APIError) console.error('IA: error de la API de Claude', e.status, e.message)
+        else console.error('IA: error durante la transmisión', e)
+        const msg =
+          e instanceof Anthropic.RateLimitError
+            ? 'El asistente está recibiendo muchas consultas. Intente de nuevo en un minuto.'
+            : 'Se interrumpió la respuesta del servicio de IA.'
+        controller.enqueue(encoder.encode(`\n\n[${msg}]`))
       } finally {
         controller.close()
       }

@@ -36,6 +36,7 @@
     "typescript": "5.6.3"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "1.16.0",
     "@auth/prisma-adapter": "2.11.3",
     "@aws-sdk/client-s3": "3.1105.0",
     "@aws-sdk/s3-request-presigner": "3.1105.0",

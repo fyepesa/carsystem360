@@ -379,7 +379,8 @@ async function seedRest(ctx: Ctx) {
 
 async function seedUsersAndSystem(customerId: Map<string, string>) {
   // 11) Usuarios: uno por rol (contraseña demo) + cuenta administradora configurable por variables de entorno
-  const demo = process.env.DEMO_USERS_PASSWORD ?? 'Demo360*2026';
+  const demo = process.env.DEMO_USERS_PASSWORD;
+  if (!demo) throw new Error('Defina DEMO_USERS_PASSWORD antes de ejecutar el seed.');
   const adminEmail = (process.env.ADMIN_EMAIL ?? 'admin@carsystem.com').toLowerCase();
   const users: { email: string; name: string; role: RoleCode; password: string; employeeCode?: string; customerCode?: string; forcePassword?: boolean }[] = [
     { email: adminEmail, name: 'Administrador del sistema', role: 'ADMIN', password: process.env.ADMIN_PASSWORD ?? demo },
@@ -390,7 +391,6 @@ async function seedUsersAndSystem(customerId: Map<string, string>) {
     { email: 'logistica@carsystem.com', name: 'Coordinación de logística', role: 'LOGISTICA', password: demo },
     { email: 'marketing@carsystem.com', name: 'Equipo de marketing', role: 'MARKETING', password: demo },
     { email: 'cliente@carsystem.com', name: 'Wilson Restrepo (Taller La 80)', role: 'CLIENTE', password: demo, customerCode: 'C001' },
-    { email: 'abacus-53bd2261@example.com', name: 'Cuenta de verificación', role: 'ADMIN', password: 'FXiA$Wd9z2', forcePassword: true },
   ];
   const userIds: Record<string, string> = {};
   for (const u of users) {

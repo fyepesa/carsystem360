@@ -2,7 +2,7 @@
 
 import { useMemo } from 'react'
 import { AlertTriangle, Loader2 } from 'lucide-react'
-import { AbacusDashboard, useDashboardData, type VizManifest } from '@/components/viz/abacus-dashboard'
+import { Dashboard, useDashboardData, type VizManifest } from '@/components/viz/dashboard'
 
 type Summary = Record<string, string | number>
 
@@ -163,7 +163,7 @@ export function DashboardView({ firstName }: { firstName: string }) {
           <Loader2 className="h-4 w-4 animate-spin" /> Calculando indicadores…
         </div>
       )}
-      {ready && manifest && <AbacusDashboard manifest={manifest} data={data} dataAsOf={dataAsOf} className="min-h-screen" />}
+      {ready && manifest && <Dashboard manifest={manifest} data={data} dataAsOf={dataAsOf} className="min-h-screen" />}
     </div>
   )
 }

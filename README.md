@@ -2,7 +2,7 @@
 
 Sistema de gestión comercial, inventario y atención al cliente para repuestos automotrices.
 
-**Stack:** Next.js 16 (App Router) · React 19 · TypeScript · Prisma 6 · PostgreSQL (Supabase) · Auth.js v5 · Tailwind + shadcn/ui.
+**Stack:** Next.js 16 (App Router) · React 19 · TypeScript · Prisma 6 · PostgreSQL (Supabase) · Auth.js v5 · Tailwind + shadcn/ui · Recharts (tableros) · Claude API (asistente IA).
 
 ## Requisitos
 
@@ -26,7 +26,8 @@ yarn dev                # http://localhost:3000
 | `DIRECT_URL` | Conexión directa (puerto 5432) para la CLI de Prisma |
 | `AUTH_SECRET` | Secreto de Auth.js (`openssl rand -base64 32`) |
 | `NEXTAUTH_URL` | URL pública de la app |
-| `ABACUSAI_API_KEY` | Clave del asistente de IA (módulo `/admin/ia`) |
+| `ANTHROPIC_API_KEY` | Clave de la API de Claude para el asistente (`/admin/ia`). Sin ella el módulo responde "no configurado" |
+| `ANTHROPIC_MODEL` | Opcional. Modelo de Claude; por defecto `claude-opus-5-5` |
 
 Nunca subas archivos `.env` al repositorio.
 
