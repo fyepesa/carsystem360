@@ -33,7 +33,7 @@ const GEMINI_SCHEMA = {
 async function callGemini(caseText: string): Promise<{ out: TriageOutput; model: string }> {
   const key = process.env.GEMINI_API_KEY
   if (!key) throw new Error('GEMINI_API_KEY no configurada')
-  const model = process.env.GEMINI_MODEL || 'gemini-2.5-flash'
+  const model = process.env.GEMINI_MODEL || 'gemini-3.8-flash'
   const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
@@ -42,15 +42,19 @@ async function callGemini(caseText: string): Promise<{ out: TriageOutput; model:
       contents: [{ role: 'user', parts: [{ text: caseText }] }],
       generationConfig: {
         temperature: 0.2,
-        maxOutputTokens: 1024,
+        // Margen para el razonamiento interno del modelo más el JSON de salida.
+        maxOutputTokens: 4096,
         responseMimeType: 'application/json',
         responseSchema: GEMINI_SCHEMA,
-        thinkingConfig: { thinkingBudget: 0 },
       },
     }),
     signal: AbortSignal.timeout(20_000),
   })
-  if (!res.ok) throw new Error(`Gemini HTTP ${res.status}`)
+  if (!res.ok) {
+    // Se guarda el mensaje de Google (sin la clave) para diagnosticar modelo inexistente, cuota o permisos.
+    const err = (await res.json().catch(() => null)) as { error?: { status?: string; message?: string } } | null
+    throw new Error(`Gemini HTTP ${res.status} (${model})${err?.error ? `: ${err.error.status ?? ''} ${(err.error.message ?? '').slice(0, 200)}` : ''}`)
+  }
   const data = (await res.json()) as { candidates?: { content?: { parts?: { text?: string }[] }; finishReason?: string }[] }
   const text = data.candidates?.[0]?.content?.parts?.map((p) => p.text ?? '').join('') ?? ''
   if (!text) throw new Error(`Gemini sin contenido (${data.candidates?.[0]?.finishReason ?? 'sin candidatos'})`)
