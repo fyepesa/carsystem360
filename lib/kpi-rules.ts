@@ -20,12 +20,12 @@ export interface KpiDef {
 export const KPI_DEFS: KpiDef[] = [
   { id: 'tiempo_respuesta', nombre: 'Tiempo de respuesta (mediana)', descripcion: 'Mediana de horas entre la entrada de la solicitud y el envío del precio o la primera respuesta del asesor.', unidad: 'h', sentido: 'menor', metaDefault: 1, responsableMeta: 'Guía: menor que la línea base de 4 h' },
   { id: 'respuestas_automaticas', nombre: 'Respuestas automáticas', descripcion: 'Porcentaje de solicitudes del catálogo que la API respondió sola con precio y vigencia.', unidad: '%', sentido: 'mayor', metaDefault: 60, responsableMeta: 'La mesa' },
-  { id: 'tasa_cierre', nombre: 'Tasa de cierre', descripcion: 'Cotizaciones ganadas sobre cotizaciones cerradas (ganadas, perdidas o vencidas).', unidad: '%', sentido: 'mayor', metaDefault: 45.8, responsableMeta: 'Guía: igual o mayor que 45,8 %' },
+  { id: 'tasa_cierre', nombre: 'Tasa de cierre', descripcion: 'Cotizaciones ganadas sobre cotizaciones cerradas (ganadas, perdidas o vencidas).', unidad: '%', sentido: 'mayor', metaDefault: 50, responsableMeta: 'Gerencia: 50 % (línea base 45,8 %)' },
   { id: 'cotizaciones_con_canal', nombre: 'Cotizaciones con canal', descripcion: 'Porcentaje de cotizaciones con el canal de entrada registrado.', unidad: '%', sentido: 'mayor', metaDefault: 100, responsableMeta: 'Guía: 100 %' },
   { id: 'recuperadas_recordatorio', nombre: 'Recuperadas tras recordatorio', descripcion: 'Cotizaciones con recordatorio de seguimiento que terminaron en venta.', unidad: '%', sentido: 'mayor', metaDefault: 20, responsableMeta: 'E-Commerce' },
   { id: 'venta_cruzada', nombre: 'Venta cruzada', descripcion: 'Pedidos con dos o más referencias distintas.', unidad: '%', sentido: 'mayor', metaDefault: 15, responsableMeta: 'E-Commerce' },
   { id: 'conversion_segmento', nombre: 'Conversión por segmento', descripcion: 'Tasa de cierre por tipo de cliente (taller y particular). Se muestra el segmento más bajo.', unidad: '%', sentido: 'mayor', metaDefault: 45.8, responsableMeta: 'La mesa' },
-  { id: 'roas_campana', nombre: 'ROAS por campaña', descripcion: 'Ventas atribuidas sobre inversión, en campañas con inversión registrada. Se muestra el total.', unidad: 'x', sentido: 'mayor', metaDefault: 3, responsableMeta: 'Marketing' },
+  { id: 'roas_campana', nombre: 'ROAS por campaña', descripcion: 'Ventas atribuidas sobre inversión, en campañas con inversión registrada. Se muestra el total.', unidad: 'x', sentido: 'mayor', metaDefault: 2, responsableMeta: 'Gerencia: 2× (línea base 1,07×)' },
   { id: 'ab_recordatorio', nombre: 'Conversión A/B del recordatorio', descripcion: 'Conversión de cada versión del recordatorio; gana la que convierte mejor.', unidad: '%', sentido: 'mayor', metaDefault: 20, responsableMeta: 'Gana la versión que convierte mejor' },
 ]
 
