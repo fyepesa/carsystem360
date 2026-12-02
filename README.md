@@ -39,12 +39,14 @@ Nunca subas archivos `.env` al repositorio.
 | 1. Catálogo | `/catalogo` (público) → `GET /api/publico/catalogo?marca=&linea=&anio=&q=` | 12 referencias con precio de lista y existencias disponibles, filtradas por marca, línea y año |
 | 2. Solicitud | `/solicitar?sku=FR-101&c=WA-CMP01` → `POST /api/publico/solicitudes` | Nombre, teléfono, correo, tipo de cliente, canal, autorización Ley 1581 (obligatoria) y de seguimiento (opcional). Límite de 5 solicitudes por IP cada 10 min |
 | 3. Respuesta automática | API | Con existencias: precio del catálogo, vigencia (`cotizaciones.vigencia_dias`), hora de entrada y de envío, cotización `ENVIADA` y aviso a Make para el correo |
-| 4. Sin existencias | `/admin/atencion` | Queda ABIERTA para el asesor, con notificación a Asesor y Coordinación |
+| 4. Sin existencias | `/admin/bandeja` | Queda ABIERTA en la **Bandeja del asesor**, con notificación a Asesor y Coordinación. La IA (Gemini; respaldo Claude o reglas) propone urgencia y borrador; el asesor edita y confirma, y solo entonces se envía por Make (`respuesta.asesor`). Ver `docs/ia/instrucciones-v1.md` |
 | 5. Cierre | `/admin/cotizaciones` → **Cerrar** → `POST /api/cotizaciones/[id]/cerrar` | Ganada: genera el pedido y reserva el stock (bajan las existencias disponibles). Perdida: motivo obligatorio |
 
 Reglas de precio: el precio de venta siempre sale del catálogo (el navegador no puede enviarlo); los descuentos requieren `quotes.approve_discount` y no pueden bajar del margen mínimo (`precios.margen_minimo_pct`, 20 % por defecto). Solo **Gerencia** cambia precios de lista (`catalog.price`), y cada cambio queda en auditoría con precio anterior, nuevo y motivo.
 
-Pruebas: `yarn test` (Vitest, reglas de precio con datos reales del expediente).
+Pruebas: `yarn test` (Vitest: reglas de precio con datos reales del expediente, urgencia de la bandeja, tres ataques de manipulación y proveedor de IA simulado).
+
+Variables de la IA: `GEMINI_API_KEY` (Google AI Studio, plan gratuito) y opcional `GEMINI_MODEL`. Sin clave de Gemini se usa Claude (`ANTHROPIC_API_KEY`) y, si tampoco hay, reglas con plantilla segura.
 
 ## Base de datos
 

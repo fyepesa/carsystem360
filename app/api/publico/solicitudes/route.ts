@@ -1,4 +1,4 @@
-import { NextResponse } from 'next/server'
+import { NextResponse, after } from 'next/server'
 import { z } from 'zod'
 import { prisma } from '@/lib/db'
 import { audit } from '@/lib/authz'
@@ -9,6 +9,7 @@ import { minMarginPct, quoteValidityDays } from '@/lib/settings'
 import { notifyMake } from '@/lib/notify'
 import { clientIp, rateLimit } from '@/lib/rate-limit'
 import { SOLICITUD_CHANNELS } from '@/lib/catalogs'
+import { analyzeInteraction } from '@/lib/ai-inbox'
 
 export const dynamic = 'force-dynamic'
 
@@ -118,7 +119,7 @@ export async function POST(req: Request) {
           if (campaign) await tx.campaignAttribution.create({ data: { campaignId: campaign.id, interactionId: interaction.id, customerId: customer.id, method: 'codigo_enlace' } })
           for (const role of ['ASESOR', 'COORDINACION']) {
             await tx.notification.create({
-              data: { roleCode: role, type: 'SOLICITUD_SIN_EXISTENCIAS', title: `Solicitud ${interaction.code} sin existencias`, message: `${customer.name} pide ${d.cantidad} × ${product.sku}. Disponible: ${Math.max(0, available)}.`, link: '/admin/atencion' },
+              data: { roleCode: role, type: 'SOLICITUD_SIN_EXISTENCIAS', title: `Solicitud ${interaction.code} sin existencias`, message: `${customer.name} pide ${d.cantidad} × ${product.sku}. Disponible: ${Math.max(0, available)}.`, link: '/admin/bandeja' },
             })
           }
           return { mode: 'ASESOR' as const, customer, interaction, quotation: null }
@@ -173,6 +174,11 @@ export async function POST(req: Request) {
       await notifyMake('solicitud.sin_existencias', result.interaction.code, {
         solicitud: result.interaction.code, cliente: result.customer.name, sku: product.sku, producto: product.name, cantidad: d.cantidad,
         canal: d.canal, destinatario: 'asesores',
+      })
+      // Clasificación con IA después de responder al cliente (no retrasa la respuesta).
+      const interactionId = result.interaction.id
+      after(async () => {
+        try { await analyzeInteraction(interactionId) } catch (e) { console.error('No se pudo clasificar la solicitud', e) }
       })
       await audit(null, 'SOLICITUD_PUBLICA_A_ASESOR', 'Interaction', result.interaction.id, { codigo: result.interaction.code, sku: product.sku, cantidad: d.cantidad, campana: d.campana ?? null, ip })
       return NextResponse.json({
