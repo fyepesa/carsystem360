@@ -1,0 +1,165 @@
+import type { Metadata } from 'next'
+import { requireStaff } from '@/lib/authz'
+import { prisma } from '@/lib/db'
+import { hasPermission } from '@/lib/rbac'
+import { formatCOP, formatDate, formatInt } from '@/lib/format'
+import { ActionDialog } from '@/components/admin/action-dialog'
+import { LineItemsDialog } from '@/components/admin/line-items-dialog'
+import { DataTable, LoadError, ModuleHeader, Pill, RoleActions } from '@/components/admin/module-ui'
+import type { PillTone } from '@/components/admin/module-ui'
+
+export const dynamic = 'force-dynamic'
+export const metadata: Metadata = { title: 'Proveedores y Compras' }
+
+const STATUS: Record<string, { label: string; tone: PillTone }> = {
+  BORRADOR: { label: 'Borrador', tone: 'muted' },
+  ENVIADA: { label: 'Enviada', tone: 'electric' },
+  RECIBIDA: { label: 'Recibida', tone: 'turquoise' },
+  CANCELADA: { label: 'Cancelada', tone: 'red' },
+}
+
+export default async function ComprasPage() {
+  const user = await requireStaff('purchasing.view', '/admin/compras')
+  const canManage = hasPermission(user.role, 'purchasing.manage')
+  const canReceive = canManage || hasPermission(user.role, 'inventory.move')
+
+  let orders: Awaited<ReturnType<typeof loadOrders>> = []
+  let suppliers: Awaited<ReturnType<typeof loadSuppliers>> = []
+  let productList: { id: string; sku: string; name: string; price: number; cost?: number }[] = []
+  let failed = false
+
+  async function loadOrders() {
+    return prisma.purchaseOrder.findMany({
+      orderBy: { createdAt: 'desc' },
+      take: 200,
+      select: {
+        id: true, number: true, status: true, total: true, notes: true, createdAt: true, receivedAt: true,
+        supplier: { select: { name: true } }, items: { select: { quantity: true, quantityReceived: true } },
+      },
+    })
+  }
+  async function loadSuppliers() {
+    return prisma.supplier.findMany({
+      orderBy: { name: 'asc' },
+      select: { id: true, name: true, taxId: true, contactName: true, phone: true, email: true, leadTimeDays: true, active: true, _count: { select: { products: true, purchaseOrders: true } } },
+    })
+  }
+  try {
+    const [o, s, prods] = await Promise.all([
+      loadOrders(),
+      loadSuppliers(),
+      prisma.product.findMany({ where: { deletedAt: null, active: true }, orderBy: { name: 'asc' }, select: { id: true, sku: true, name: true, price: true, cost: true } }),
+    ])
+    orders = o
+    suppliers = s
+    productList = prods.map((p) => ({ id: p.id, sku: p.sku, name: p.name, price: Number(p.price), cost: p.cost != null ? Number(p.cost) : undefined }))
+  } catch (e) {
+    console.error('No se pudo cargar compras', e)
+    failed = true
+  }
+
+  const supplierOpts = suppliers.filter((s) => s.active).map((s) => ({ value: s.id, label: s.name }))
+  const openOrders = orders.filter((o) => ['BORRADOR', 'ENVIADA'].includes(o.status))
+
+  return (
+    <div className="mx-auto max-w-6xl space-y-6 px-4 py-6 sm:px-6 lg:px-8">
+      <ModuleHeader
+        icon="Building"
+        title="Proveedores y Compras"
+        description={`Proveedores y órdenes de compra. Al recibir una orden, la mercancía ingresa a bodega como ENTRADA. ${openOrders.length} orden(es) por recibir.`}
+        actions={
+          canManage ? (
+            <div className="flex flex-wrap gap-2">
+              <ActionDialog label="Nuevo proveedor" title="Nuevo proveedor" endpoint="/api/catalogo/proveedores" variant="outline" submitLabel="Crear proveedor"
+                fields={[
+                  { name: 'name', label: 'Razón social', required: true, full: true },
+                  { name: 'taxId', label: 'NIT' },
+                  { name: 'contactName', label: 'Contacto' },
+                  { name: 'phone', label: 'Teléfono', type: 'tel' },
+                  { name: 'email', label: 'Correo', type: 'email' },
+                  { name: 'leadTimeDays', label: 'Días de entrega', type: 'number', min: 0 },
+                ]} />
+              {supplierOpts.length > 0 && (
+                <LineItemsDialog
+                  label="Nueva orden de compra"
+                  title="Nueva orden de compra"
+                  description="Los costos se sugieren desde el catálogo; puede ajustarlos. El número se asigna automáticamente."
+                  endpoint="/api/compras/ordenes"
+                  products={productList}
+                  priceKind="cost"
+                  headerFields={[
+                    { name: 'supplierId', label: 'Proveedor', type: 'select', required: true, options: supplierOpts },
+                    { name: 'notes', label: 'Notas', type: 'textarea' },
+                  ]}
+                  submitLabel="Crear orden"
+                />
+              )}
+            </div>
+          ) : undefined
+        }
+      />
+      <RoleActions items={[
+        { label: 'Consultar', allowed: true },
+        { label: 'Crear proveedores y órdenes', allowed: canManage },
+        { label: 'Recibir mercancía', allowed: canReceive },
+        { label: 'Cancelar órdenes', allowed: canManage },
+      ]} />
+      {failed ? (
+        <LoadError what="compras" />
+      ) : (
+        <>
+          <DataTable
+            title={`Órdenes de compra (${orders.length})`}
+            columns={['Número', 'Fecha', 'Proveedor', 'Unidades', 'Estado', 'Total', 'Acciones']}
+            minWidth={960}
+            empty="Aún no hay órdenes de compra registradas."
+            rows={orders.map((o) => {
+              const st = STATUS[o.status] ?? { label: o.status, tone: 'muted' as PillTone }
+              const qty = o.items.reduce((s, i) => s + i.quantity, 0)
+              const rec = o.items.reduce((s, i) => s + i.quantityReceived, 0)
+              const open = ['BORRADOR', 'ENVIADA'].includes(o.status)
+              return {
+                key: o.id,
+                cells: [
+                  <div key="n"><span className="font-mono text-xs font-semibold">{o.number}</span><p className="text-xs text-muted-foreground">{o.items.length} línea(s)</p></div>,
+                  <div key="d" className="whitespace-nowrap text-xs">{formatDate(o.createdAt)}{o.receivedAt && <p className="text-muted-foreground">Recibida {formatDate(o.receivedAt)}</p>}</div>,
+                  <span key="s" className="text-xs">{o.supplier.name}</span>,
+                  <span key="u" className="text-xs">{formatInt(rec)} / {formatInt(qty)}</span>,
+                  <Pill key="st" tone={st.tone}>{st.label}</Pill>,
+                  <span key="t" className="whitespace-nowrap text-xs font-semibold">{formatCOP(Number(o.total))}</span>,
+                  <div key="a" className="flex flex-wrap gap-2">
+                    {open && canReceive && (
+                      <ActionDialog label="Recibir" title={`Recibir ${o.number}`} description={`Ingresarán ${formatInt(qty - rec)} unidad(es) a bodega como ENTRADA.`} endpoint={`/api/compras/ordenes/${o.id}/recibir`} icon="package" variant="outline" size="sm" submitLabel="Confirmar recepción" fields={[]} />
+                    )}
+                    {open && canManage && (
+                      <ActionDialog label="Cancelar" title={`Cancelar ${o.number}`} endpoint={`/api/compras/ordenes/${o.id}/cancelar`} icon="power" variant="outline" size="sm" submitLabel="Cancelar orden"
+                        fields={[{ name: 'reason', label: 'Motivo', type: 'textarea', required: true }]} />
+                    )}
+                  </div>,
+                ],
+              }
+            })}
+          />
+          <DataTable
+            title={`Proveedores (${suppliers.length})`}
+            columns={['Proveedor', 'NIT', 'Contacto', 'Días entrega', 'Productos', 'Órdenes', 'Estado']}
+            minWidth={880}
+            empty="No hay proveedores registrados."
+            rows={suppliers.map((s) => ({
+              key: s.id,
+              cells: [
+                <span key="n" className="text-sm font-medium">{s.name}</span>,
+                <span key="t" className="text-xs">{s.taxId ?? 'No registrado'}</span>,
+                <div key="c" className="text-xs">{s.contactName ?? 'No registrado'}{(s.phone || s.email) && <p className="text-muted-foreground"><span suppressHydrationWarning>{[s.phone, s.email].filter(Boolean).join(' · ')}</span></p>}</div>,
+                <span key="l" className="text-xs">{s.leadTimeDays != null ? `${s.leadTimeDays} días` : 'No registrado'}</span>,
+                <span key="p" className="text-xs">{formatInt(s._count.products)}</span>,
+                <span key="o" className="text-xs">{formatInt(s._count.purchaseOrders)}</span>,
+                <Pill key="a" tone={s.active ? 'turquoise' : 'muted'}>{s.active ? 'Activo' : 'Inactivo'}</Pill>,
+              ],
+            }))}
+          />
+        </>
+      )}
+    </div>
+  )
+}

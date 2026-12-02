@@ -1,0 +1,57 @@
+import { NextResponse } from 'next/server'
+import { z } from 'zod'
+import { prisma } from '@/lib/db'
+import { apiGuard, audit } from '@/lib/authz'
+import { badRequest, optText, parseBody, reqText, serverError } from '@/lib/api'
+
+export const dynamic = 'force-dynamic'
+
+const yesNo = z.enum(['si', 'no']).transform((v) => v === 'si')
+
+const schema = z.object({
+  name: reqText('El nombre', 160, 3),
+  categoryId: z.string({ error: 'Seleccione la categoría.' }).min(1, { message: 'Seleccione la categoría.' }),
+  brand: optText(80),
+  supplierId: optText(40),
+  description: optText(400),
+  compatibilityText: optText(400),
+  price: z.coerce.number({ error: 'El precio debe ser un número.' }).min(0, { message: 'El precio no puede ser negativo.' }).max(1_000_000_000),
+  cost: z.coerce.number().min(0).max(1_000_000_000).optional(),
+  taxRate: z.coerce.number().min(0).max(100),
+  minStock: z.coerce.number().int().min(0).max(1_000_000),
+  published: yesNo,
+  active: yesNo,
+})
+
+/** Edita un producto (catalog.manage). No cambia el SKU ni el stock (eso es de Inventario). */
+export async function PATCH(req: Request, { params }: { params: Promise<{ id: string }> }) {
+  const g = await apiGuard('catalog.manage')
+  if (!g.ok) return g.response
+  const { id } = await params
+  const body = await parseBody(req, schema)
+  if (!body.ok) return body.response
+  const d = body.data
+
+  try {
+    const existing = await prisma.product.findFirst({ where: { id, deletedAt: null }, select: { id: true, sku: true } })
+    if (!existing) return badRequest('El producto no existe.', 404)
+    const category = await prisma.productCategory.findUnique({ where: { id: d.categoryId }, select: { id: true } })
+    if (!category) return badRequest('La categoría seleccionada no existe.')
+    if (d.supplierId) {
+      const sup = await prisma.supplier.findUnique({ where: { id: d.supplierId }, select: { id: true } })
+      if (!sup) return badRequest('El proveedor seleccionado no existe.')
+    }
+    await prisma.product.update({
+      where: { id },
+      data: {
+        name: d.name, categoryId: d.categoryId, brand: d.brand ?? null, supplierId: d.supplierId ?? null,
+        description: d.description ?? null, compatibilityText: d.compatibilityText ?? null,
+        price: d.price, cost: d.cost ?? null, taxRate: d.taxRate, minStock: d.minStock, published: d.published, active: d.active,
+      },
+    })
+    await audit(g.user, 'EDITAR_PRODUCTO', 'Product', id, { sku: existing.sku, precio: d.price })
+    return NextResponse.json({ message: `Producto ${existing.sku} actualizado.` })
+  } catch (e) {
+    return serverError('Error editando producto', e)
+  }
+}

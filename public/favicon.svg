@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
+  <rect width="256" height="256" rx="48" fill="#1e3a5f"/>
+  <circle cx="128" cy="128" r="70" fill="none" stroke="#2563eb" stroke-width="6" stroke-dasharray="110 330" stroke-dashoffset="-55" stroke-linecap="round"/>
+  <g fill="white">
+    <circle cx="128" cy="128" r="60" fill="none" stroke="white" stroke-width="8"/>
+    <circle cx="128" cy="128" r="16"/>
+    <rect x="124" y="72" width="8" height="40" rx="2"/>
+    <rect x="124" y="144" width="8" height="40" rx="2"/>
+    <rect x="72" y="124" width="40" height="8" rx="2"/>
+    <rect x="144" y="124" width="40" height="8" rx="2"/>
+    <rect x="95" y="95" width="8" height="28" rx="2" transform="rotate(-45 99 109)"/>
+    <rect x="153" y="95" width="8" height="28" rx="2" transform="rotate(45 157 109)"/>
+    <rect x="95" y="153" width="8" height="28" rx="2" transform="rotate(45 99 167)"/>
+    <rect x="153" y="153" width="8" height="28" rx="2" transform="rotate(-45 157 167)"/>
+  </g>
+  <text x="128" y="218" font-family="Arial, sans-serif" font-size="28" font-weight="bold" fill="white" text-anchor="middle">360</text>
+</svg>

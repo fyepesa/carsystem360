@@ -1,0 +1,39 @@
+# dependencias
+node_modules/
+.pnp
+.pnp.*
+.yarn/
+
+# build
+.next/
+out/
+build/
+dist/
+
+# variables de entorno (nunca subir credenciales)
+.env
+.env*.local
+.env.development
+.env.production
+!.env.example
+
+# vercel
+.vercel
+
+# sistema / editores
+.DS_Store
+Thumbs.db
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+.vscode/
+.idea/
+
+# typescript
+*.tsbuildinfo
+next-env.d.ts
+
+# respaldos de base de datos (contienen datos personales)
+*.sql
+*.dump

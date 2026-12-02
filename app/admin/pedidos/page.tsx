@@ -1,0 +1,160 @@
+import type { Metadata } from 'next'
+import { requireStaff } from '@/lib/authz'
+import { prisma } from '@/lib/db'
+import { hasPermission } from '@/lib/rbac'
+import { formatCOP, formatDate } from '@/lib/format'
+import { customerOptions } from '@/lib/scope'
+import { ORDER_STATUS_OPTIONS, PAYMENT_METHODS, QUOTATION_CHANNELS, opts } from '@/lib/catalogs'
+import { ActionDialog } from '@/components/admin/action-dialog'
+import { LineItemsDialog } from '@/components/admin/line-items-dialog'
+import { DataTable, LoadError, ModuleHeader, Pill, RoleActions } from '@/components/admin/module-ui'
+import type { PillTone } from '@/components/admin/module-ui'
+
+export const dynamic = 'force-dynamic'
+export const metadata: Metadata = { title: 'Ventas y pedidos' }
+
+const STATUS: Record<string, { label: string; tone: PillTone }> = {
+  PENDIENTE: { label: 'Pendiente', tone: 'muted' },
+  CONFIRMADO: { label: 'Confirmado', tone: 'electric' },
+  PREPARACION: { label: 'En preparación', tone: 'navy' },
+  DESPACHADO: { label: 'Despachado', tone: 'orange' },
+  ENTREGADO: { label: 'Entregado', tone: 'turquoise' },
+  PARCIAL: { label: 'Parcial', tone: 'orange' },
+  CANCELADO: { label: 'Cancelado', tone: 'red' },
+  DEVUELTO: { label: 'Devuelto', tone: 'red' },
+  HISTORICO: { label: 'Histórico', tone: 'muted' },
+}
+
+const PAY: Record<string, { label: string; tone: PillTone }> = {
+  PAGADO: { label: 'Pagado', tone: 'turquoise' },
+  PARCIAL: { label: 'Parcial', tone: 'orange' },
+  PENDIENTE: { label: 'Pendiente', tone: 'muted' },
+}
+
+export default async function PedidosPage() {
+  const user = await requireStaff('orders.view', '/admin/pedidos')
+  const canCreate = hasPermission(user.role, 'orders.manage')
+  const canPay = hasPermission(user.role, 'payments.register')
+  const canPrepare = hasPermission(user.role, 'orders.prepare')
+  const canCancel = hasPermission(user.role, 'orders.cancel')
+  const seeAll = hasPermission(user.role, 'orders.view_all')
+  const scoped = user.role === 'ASESOR' && !seeAll
+
+  let rows: Awaited<ReturnType<typeof load>> = []
+  let productList: { id: string; sku: string; name: string; price: number; stock: number }[] = []
+  let customerOpts: { value: string; label: string }[] = []
+  let failed = false
+
+  async function load() {
+    return prisma.order.findMany({
+      where: { ...(scoped ? { createdById: user.id } : {}) },
+      orderBy: [{ date: 'desc' }, { number: 'desc' }],
+      take: 300,
+      select: {
+        id: true, number: true, date: true, status: true, total: true, paidAmount: true, paymentStatus: true,
+        isHistorical: true, channel: true, customer: { select: { code: true, name: true } },
+        quotation: { select: { number: true } }, _count: { select: { items: true } },
+      },
+    })
+  }
+  try {
+    const [r, prods, custs] = await Promise.all([
+      load(),
+      prisma.product.findMany({ where: { deletedAt: null, active: true }, orderBy: { name: 'asc' }, select: { id: true, sku: true, name: true, price: true, stockOnHand: true, stockReserved: true } }),
+      customerOptions(user),
+    ])
+    rows = r
+    productList = prods.map((p) => ({ id: p.id, sku: p.sku, name: p.name, price: Number(p.price), stock: p.stockOnHand - p.stockReserved }))
+    customerOpts = custs
+  } catch (e) {
+    console.error('No se pudieron cargar los pedidos', e)
+    failed = true
+  }
+
+  return (
+    <div className="mx-auto max-w-6xl space-y-6 px-4 py-6 sm:px-6 lg:px-8">
+      <ModuleHeader
+        icon="ShoppingCart"
+        title="Ventas y pedidos"
+        description={scoped ? 'Sus pedidos. Gestione el estado, los pagos y el despacho.' : 'Pedidos de la empresa. Gestione el estado, los pagos, el despacho y la cancelación.'}
+        actions={
+          canCreate ? (
+            <LineItemsDialog
+              label="Pedido directo"
+              title="Nuevo pedido directo (venta de mostrador)"
+              description="Se crea confirmado y reserva el stock de cada producto. El número se asigna automáticamente."
+              endpoint="/api/pedidos"
+              products={productList}
+              checkStock
+              headerFields={[
+                { name: 'customerId', label: 'Cliente', type: 'select', options: [{ value: '', label: 'Sin cliente / mostrador' }, ...customerOpts] },
+                { name: 'channel', label: 'Canal', type: 'select', options: opts(QUOTATION_CHANNELS) },
+                { name: 'notes', label: 'Notas internas', type: 'textarea' },
+              ]}
+              submitLabel="Crear pedido"
+            />
+          ) : undefined
+        }
+      />
+      <RoleActions items={[
+        { label: 'Consultar', allowed: true },
+        { label: 'Crear pedido directo', allowed: canCreate },
+        { label: 'Registrar pago', allowed: canPay },
+        { label: 'Despachar', allowed: canPrepare },
+        { label: 'Cancelar', allowed: canCancel },
+      ]} />
+      {failed ? (
+        <LoadError what="los pedidos" />
+      ) : (
+        <DataTable
+          title={`Pedidos (${rows.length})`}
+          columns={['Número', 'Fecha', 'Cliente', 'Estado', 'Pago', 'Total', 'Acciones']}
+          minWidth={1040}
+          empty="No hay pedidos."
+          rows={rows.map((o) => {
+            const st = STATUS[o.status] ?? { label: o.status, tone: 'muted' as PillTone }
+            const pay = PAY[o.paymentStatus] ?? { label: o.paymentStatus, tone: 'muted' as PillTone }
+            const total = Number(o.total)
+            const paid = Number(o.paidAmount)
+            const balance = Math.max(0, total - paid)
+            const locked = o.isHistorical
+            const canDispatch = ['CONFIRMADO', 'PREPARACION'].includes(o.status)
+            const canKill = !['DESPACHADO', 'ENTREGADO', 'CANCELADO', 'DEVUELTO'].includes(o.status)
+            return {
+              key: o.id,
+              cells: [
+                <div key="n"><span className="font-mono text-xs font-semibold">{o.number}</span><p className="text-xs text-muted-foreground">{o._count.items} línea(s){o.quotation ? ` · Cot. ${o.quotation.number}` : o.isHistorical ? ' · histórico' : ''}</p></div>,
+                <span key="d" className="whitespace-nowrap text-xs">{formatDate(o.date)}</span>,
+                <span key="c" className="text-xs">{o.customer ? `${o.customer.code} · ${o.customer.name}` : 'Mostrador'}</span>,
+                <Pill key="s" tone={st.tone}>{st.label}</Pill>,
+                <div key="p" className="space-y-1"><Pill tone={pay.tone}>{pay.label}</Pill>{balance > 0 && !locked && <p className="text-xs text-muted-foreground">Saldo {formatCOP(balance)}</p>}</div>,
+                <span key="t" className="whitespace-nowrap text-xs font-semibold">{formatCOP(total)}</span>,
+                <div key="a" className="flex flex-wrap gap-2">
+                  {!locked && canPrepare && canDispatch && (
+                    <ActionDialog label="Despachar" title={`Despachar ${o.number}`} description="Se descuenta el stock de bodega y se consumen las reservas." endpoint={`/api/pedidos/${o.id}/despachar`} icon="truck" variant="outline" size="sm" submitLabel="Confirmar despacho" fields={[]} />
+                  )}
+                  {!locked && canPay && balance > 0 && o.status !== 'CANCELADO' && (
+                    <ActionDialog label="Pago" title={`Registrar pago de ${o.number}`} description={`Saldo pendiente: ${formatCOP(balance)}.`} endpoint={`/api/pedidos/${o.id}/pagos`} icon="clipboard" variant="outline" size="sm" submitLabel="Registrar pago"
+                      fields={[
+                        { name: 'amount', label: 'Monto', type: 'number', required: true, placeholder: String(balance) },
+                        { name: 'method', label: 'Medio de pago', type: 'select', required: true, options: opts(PAYMENT_METHODS) },
+                        { name: 'reference', label: 'Referencia', placeholder: 'N.º de transacción (opcional)' },
+                      ]} />
+                  )}
+                  {!locked && canCreate && ['PENDIENTE', 'CONFIRMADO', 'PREPARACION', 'DESPACHADO'].includes(o.status) && (
+                    <ActionDialog label="Estado" title={`Cambiar estado de ${o.number}`} endpoint={`/api/pedidos/${o.id}`} method="PATCH" icon="check" variant="outline" size="sm" submitLabel="Guardar"
+                      fields={[{ name: 'status', label: 'Nuevo estado', type: 'select', required: true, options: [...ORDER_STATUS_OPTIONS], defaultValue: o.status }, { name: 'note', label: 'Nota', type: 'textarea' }]} />
+                  )}
+                  {!locked && canCancel && canKill && (
+                    <ActionDialog label="Cancelar" title={`Cancelar ${o.number}`} description="Se liberan las reservas de stock. Esta acción no se puede deshacer." endpoint={`/api/pedidos/${o.id}/cancelar`} icon="power" variant="outline" size="sm" submitLabel="Cancelar pedido"
+                      fields={[{ name: 'reason', label: 'Motivo de la cancelación', type: 'textarea', required: true }]} />
+                  )}
+                </div>,
+              ],
+            }
+          })}
+        />
+      )}
+    </div>
+  )
+}

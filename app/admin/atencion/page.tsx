@@ -1,0 +1,123 @@
+import type { Metadata } from 'next'
+import type { Prisma } from '@prisma/client'
+import { requireStaff } from '@/lib/authz'
+import { prisma } from '@/lib/db'
+import { hasPermission } from '@/lib/rbac'
+import { formatDateTime } from '@/lib/format'
+import { CONTACT_ORIGINS, INTERACTION_CHANNELS, INTERACTION_REASONS, INTERACTION_STATUS, opts } from '@/lib/catalogs'
+import { customerOptions, isAdvisorScoped } from '@/lib/scope'
+import { ActionDialog } from '@/components/admin/action-dialog'
+import { DataTable, LoadError, ModuleHeader, Pill, RoleActions } from '@/components/admin/module-ui'
+
+export const dynamic = 'force-dynamic'
+export const metadata: Metadata = { title: 'Atención y Comunicaciones' }
+
+export default async function AtencionPage() {
+  const user = await requireStaff('comms.view', '/admin/atencion')
+  const canManage = hasPermission(user.role, 'comms.manage')
+  const scoped = isAdvisorScoped(user)
+  const code = user.employeeCode ?? '__sin_codigo__'
+  const where: Prisma.InteractionWhereInput = scoped ? { OR: [{ advisorCode: code }, { advisorCode: null, status: 'ABIERTA' }] } : {}
+
+  let rows: Awaited<ReturnType<typeof load>> = []
+  let customers: { value: string; label: string }[] = []
+  let openCount = 0
+  let failed = false
+  async function load() {
+    return prisma.interaction.findMany({
+      where,
+      orderBy: [{ occurredAt: 'desc' }, { code: 'desc' }],
+      take: 60,
+      select: {
+        id: true, code: true, occurredAt: true, channel: true, reason: true, status: true, result: true, notes: true, advisorCode: true,
+        customer: { select: { code: true, name: true } }, advisor: { select: { label: true } },
+      },
+    })
+  }
+  try {
+    ;[rows, customers, openCount] = await Promise.all([
+      load(),
+      canManage ? customerOptions(user) : Promise.resolve([]),
+      prisma.interaction.count({ where: { AND: [where, { status: 'ABIERTA' }] } }),
+    ])
+  } catch (e) {
+    console.error('No se pudieron cargar las interacciones', e)
+    failed = true
+  }
+
+  return (
+    <div className="mx-auto max-w-6xl space-y-6 px-4 py-6 sm:px-6 lg:px-8">
+      <ModuleHeader
+        icon="MessageSquare"
+        title="Atención y Comunicaciones"
+        description={scoped ? 'Sus interacciones y las solicitudes abiertas sin asesor asignado (por ejemplo, las del portal).' : 'Interacciones con clientes y contactos por todos los canales.'}
+        actions={
+          canManage ? (
+            <ActionDialog
+              label="Registrar interacción"
+              title="Registrar interacción"
+              description="Si el contacto no es un cliente registrado, deje el cliente vacío: quedará como contacto no identificado."
+              endpoint="/api/atencion/interacciones"
+              icon="send"
+              fields={[
+                { name: 'channel', label: 'Canal', type: 'select', required: true, options: opts(INTERACTION_CHANNELS) },
+                { name: 'reason', label: 'Motivo', type: 'select', required: true, options: opts(INTERACTION_REASONS) },
+                { name: 'customerId', label: 'Cliente', type: 'select', options: customers, placeholder: 'Contacto no identificado', full: true },
+                { name: 'contactOrigin', label: 'Origen del contacto', type: 'select', options: opts(CONTACT_ORIGINS) },
+                { name: 'status', label: 'Estado', type: 'select', required: true, options: [...INTERACTION_STATUS], defaultValue: 'CERRADA' },
+                { name: 'result', label: 'Resultado', placeholder: 'Ej.: Se envió precio', full: true },
+                { name: 'notes', label: 'Detalle', type: 'textarea', required: true },
+              ]}
+              submitLabel="Registrar"
+            />
+          ) : undefined
+        }
+      />
+      <RoleActions
+        items={[
+          { label: 'Consultar interacciones', allowed: true },
+          { label: 'Registrar y cerrar interacciones', allowed: canManage },
+        ]}
+      />
+      {failed ? (
+        <LoadError what="las interacciones" />
+      ) : (
+        <DataTable
+          title={`Últimas interacciones (${rows.length})`}
+          subtitle={`${openCount} abierta(s) que requieren seguimiento.`}
+          columns={['Código', 'Fecha', 'Cliente', 'Canal / motivo', 'Asesor', 'Estado', 'Resultado / detalle', 'Acción']}
+          minWidth={1040}
+          empty="No hay interacciones para mostrar."
+          rows={rows.map((r) => ({
+            key: r.id,
+            cells: [
+              <span key="c" className="font-mono text-xs font-semibold">{r.code}</span>,
+              <span key="f" className="whitespace-nowrap text-xs">{formatDateTime(r.occurredAt)}</span>,
+              <span key="cl" className="text-xs">{r.customer ? `${r.customer.code} · ${r.customer.name}` : <span className="text-muted-foreground">Contacto no identificado</span>}</span>,
+              <div key="m" className="text-xs"><p className="font-medium">{r.channel}</p><p className="text-muted-foreground">{r.reason}</p></div>,
+              <span key="a" className="text-xs">{r.advisor?.label ?? 'Sin asignar'}</span>,
+              <Pill key="s" tone={r.status === 'ABIERTA' ? 'orange' : 'muted'}>{r.status === 'ABIERTA' ? 'Abierta' : 'Cerrada'}</Pill>,
+              <div key="r" className="max-w-xs text-xs"><p>{r.result ?? '—'}</p>{r.notes && <p className="line-clamp-2 text-muted-foreground">{r.notes}</p>}</div>,
+              canManage && r.status === 'ABIERTA' ? (
+                <ActionDialog
+                  key="ac"
+                  label="Cerrar"
+                  title={`Cerrar interacción ${r.code}`}
+                  endpoint={`/api/atencion/interacciones/${r.id}`}
+                  method="PATCH"
+                  icon="check"
+                  variant="outline"
+                  size="sm"
+                  fields={[{ name: 'result', label: 'Resultado de la atención', required: true, full: true, placeholder: 'Ej.: Cotización enviada por WhatsApp' }]}
+                  submitLabel="Cerrar interacción"
+                />
+              ) : (
+                <span key="ac" className="text-xs text-muted-foreground">—</span>
+              ),
+            ],
+          }))}
+        />
+      )}
+    </div>
+  )
+}

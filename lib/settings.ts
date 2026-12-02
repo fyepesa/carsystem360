@@ -1,0 +1,33 @@
+// Parámetros del sistema (tabla SystemSetting): lectura con valor por defecto y validación por clave.
+import { prisma } from '@/lib/db'
+
+type Rule = { label: string; check: (v: string) => string | null }
+
+const intRange = (min: number, max: number, unit: string) => (v: string) =>
+  /^\d+$/.test(v) && Number(v) >= min && Number(v) <= max ? null : `Debe ser un número entero entre ${min} y ${max} ${unit}.`
+
+/** Reglas para las claves conocidas; las claves nuevas solo exigen texto no vacío. */
+export const SETTING_RULES: Record<string, Rule> = {
+  'impuestos.iva': { label: 'Tarifa de IVA (%)', check: intRange(0, 100, '(%)') },
+  'cotizaciones.vigencia_dias': { label: 'Vigencia de cotizaciones', check: intRange(1, 365, 'días') },
+  moneda: { label: 'Moneda', check: (v) => (/^[A-Z]{3}$/.test(v) ? null : 'Use el código ISO de 3 letras, p. ej. COP.') },
+}
+
+export function validateSetting(key: string, value: string): string | null {
+  return SETTING_RULES?.[key]?.check(value) ?? null
+}
+
+export async function getSetting(key: string, fallback: string): Promise<string> {
+  try {
+    const s = await prisma.systemSetting.findUnique({ where: { key }, select: { value: true } })
+    return s?.value ?? fallback
+  } catch {
+    return fallback
+  }
+}
+
+/** Días de vigencia por defecto de una cotización (parámetro cotizaciones.vigencia_dias). */
+export async function quoteValidityDays(): Promise<number> {
+  const n = Number(await getSetting('cotizaciones.vigencia_dias', '15'))
+  return Number.isInteger(n) && n > 0 ? n : 15
+}
