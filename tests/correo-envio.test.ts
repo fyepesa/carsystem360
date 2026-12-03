@@ -8,7 +8,7 @@ vi.mock('@/lib/db', () => ({
   },
 }))
 
-const { deliverEmail, emailProvider, usingTestSender } = await import('../lib/email')
+const { deliverEmail, emailProvider, explainResendError, usingTestSender } = await import('../lib/email')
 
 const msg = { para: 'cliente@x.co', asunto: 'Hola', html: '<p>Hola</p>', texto: 'Hola', bajaUrl: 'https://app/api/publico/baja?c=1&t=2', cliente: 'cus1' }
 const env = { ...process.env }
@@ -75,5 +75,14 @@ describe('Capa de envío: Resend con respaldo en Make', () => {
     vi.stubGlobal('fetch', f)
     expect(await deliverEmail('marketing.roas_bajo', 'CMP-1', null, {})).toBe('NO_CONFIGURADO')
     expect(f).not.toHaveBeenCalled()
+  })
+})
+
+describe('Mensajes de error de Resend', () => {
+  it('explica el dominio sin verificar, el remitente de prueba y el cupo', () => {
+    expect(explainResendError('HTTP 403 validation_error: The midominio.com domain is not verified. Please, add and verify your domain')).toContain('midominio.com no está verificado')
+    expect(explainResendError('HTTP 403 validation_error: You can only send testing emails to your own email address')).toContain('remitente de prueba')
+    expect(explainResendError('HTTP 429 daily_quota_exceeded')).toContain('cupo')
+    expect(explainResendError('HTTP 500 application_error')).toBe('Resend no aceptó el correo: HTTP 500 application_error.')
   })
 })

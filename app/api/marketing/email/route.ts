@@ -4,7 +4,7 @@ import { apiGuard, audit } from '@/lib/authz'
 import { badRequest, parseBody, serverError } from '@/lib/api'
 import { hasPermission } from '@/lib/rbac'
 import { MAX_POR_ENVIO, sendCampaign, sendTest } from '@/lib/email-marketing'
-import { emailProvider, usingTestSender } from '@/lib/email'
+import { emailProvider, explainResendError, usingTestSender } from '@/lib/email'
 import { describeSegment, unknownVars } from '@/lib/email-marketing-rules'
 import { RFM_SEGMENTS } from '@/lib/marketing-rules'
 
@@ -35,12 +35,13 @@ export async function POST(req: Request) {
   const usuario = { id: g.user.id, name: g.user.name, email: g.user.email }
   try {
     if (d.accion === 'prueba') {
-      const estado = await sendTest({ asunto: d.asunto, mensaje: d.mensaje, usuario })
-      await audit(g.user, 'EMAIL_PRUEBA', 'Campaign', undefined, { asunto: d.asunto, estado })
+      const { status: estado, detalle } = await sendTest({ asunto: d.asunto, mensaje: d.mensaje, usuario })
+      await audit(g.user, 'EMAIL_PRUEBA', 'Campaign', undefined, { asunto: d.asunto, estado, detalle: detalle ?? null })
       if (estado === 'NO_CONFIGURADO') return badRequest('El envío de correos no está configurado (falta RESEND_API_KEY o MAKE_WEBHOOK_URL).', 503)
       if (estado === 'ERROR') {
-        if (usingTestSender()) return badRequest('Resend no aceptó el correo. Con el remitente de prueba solo se puede enviar al correo dueño de la cuenta de Resend; para enviar a otros, verifique un dominio propio.', 502)
-        return badRequest(`${emailProvider() === 'resend' ? 'Resend' : 'Make'} no aceptó el correo de prueba. Intente de nuevo.`, 502)
+        if (emailProvider() === 'make') return badRequest('Make no aceptó el correo de prueba. Intente de nuevo.', 502)
+        if (usingTestSender() && !detalle) return badRequest('Resend no aceptó el correo. Con el remitente de prueba solo se puede enviar al correo dueño de la cuenta de Resend; para enviar a otros, verifique un dominio propio.', 502)
+        return badRequest(explainResendError(detalle), 502)
       }
       return NextResponse.json({ message: `Correo de prueba enviado a ${g.user.email}. Revise también la carpeta de spam.` })
     }
