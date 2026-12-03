@@ -87,6 +87,10 @@ Todo vive en **Marketing y Campañas** (`/admin/marketing`), en pestañas: Campa
 - **Usuarios y Roles → Permisos por rol:** el Administrador marca o desmarca los permisos de Gerencia, Coordinación, Asesor, Bodega, Logística y Marketing, y puede restablecer los predeterminados. Se aplican en el servidor (páginas y API) desde la siguiente página que abra el usuario y quedan en la auditoría (`CAMBIAR_PERMISOS_ROL`). Los roles Administrador y Cliente son fijos para evitar bloqueos y mantener aislado el portal. Se guardan en el parámetro `rbac.permisos_por_rol`, que solo se edita desde esa pantalla.
 - **Marketing y campañas → Precios y oferta:** Gerencia y Administración (permiso `pricing.promotions`) cambian el descuento de talleres y particulares y la oferta de inauguración (porcentaje y fechas en hora de Colombia). Al guardar se avisa qué referencias quedan limitadas por el margen mínimo.
 
+## Mapa y rutas (Entregas y Logística)
+
+Pestaña **Mapa y rutas** en `/admin/logistica?vista=mapa` (Logística y Administración editan; quien tenga `logistics.view` consulta). Detalle en [docs/logistica-mapa.md](docs/logistica-mapa.md).
+
 ## Prueba paso a paso por rol
 
 Usuarios de prueba: uno por rol con el correo `<rol>@carsystem.com`. Las claves de producción se entregan solo en el formulario docente; en la copia local, la clave queda en `.env` como `DEMO_USERS_PASSWORD`.
