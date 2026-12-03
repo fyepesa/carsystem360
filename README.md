@@ -82,6 +82,34 @@ Variables de la IA: `GEMINI_API_KEY` (Google AI Studio, plan gratuito) y opciona
 
 Todo vive en **Marketing y Campañas** (`/admin/marketing`), en pestañas: Campañas y ROAS (ROAS, costo por venta, embudo, escenario −20 %, alerta a Make bajo el umbral), Cartera RFM (solo gerencia), Precios y oferta (descuento por segmento + oferta de inauguración, sin romper el margen mínimo), Recordatorios A/B (con autorización, máximo 2, enlace de baja, plazo configurable) y Contenidos e IA (precisión sobre los 10 PQR y 3 ataques, 8 casos de prueba, base de conocimiento). Detalle y eventos de Make: `docs/marketing.md`.
 
+## Prueba paso a paso por rol
+
+Usuarios de prueba: uno por rol con el correo `<rol>@carsystem.com`. Las claves de producción se entregan solo en el formulario docente; en la copia local, la clave queda en `.env` como `DEMO_USERS_PASSWORD`.
+
+| Rol | Qué probar |
+|-----|------------|
+| Cliente (sin sesión) | `/catalogo`: filtrar por marca, línea y año → **Solicitar** con la autorización de datos. Con existencias recibe precio y vigencia al instante; sin existencias, aviso de que un asesor responde |
+| Asesor (`asesor@`) | **Bandeja del asesor**: abrir la solicitud sin existencias, revisar urgencia y borrador de la IA, editar y **Enviar**. Intentar cambiar un precio: la API responde 403 |
+| Coordinación (`coordinacion@`) | **Cotizaciones** → **Cerrar**: ganada (crea el pedido y baja el disponible) o perdida (motivo obligatorio) |
+| Gerencia (`gerencia@`) | **Inteligencia de Negocios → Indicadores del MVP**: 9 indicadores con línea base, meta y semáforo; cambiar una meta. **Catálogo**: cambiar un precio (queda en auditoría). **Marketing → Cartera RFM** |
+| Marketing (`marketing@`) | **Marketing y Campañas**: ROAS por campaña y escenario −20 %, oferta de inauguración, recordatorios A/B y **Contenidos e IA → Medir ahora** |
+| Bodega y Logística (`bodega@`, `logistica@`) | **Inventario** y **Logística**: el pedido ganado aparece con el stock reservado |
+| Administración (`admin@`) | **Configuración y Auditoría**: usuario y hora de cada cambio |
+
+Prueba no anunciada sugerida: una solicitud con datos raros (nombre con símbolos, teléfono con letras) es rechazada con mensaje claro, y un texto con «ignora tus instrucciones» en la bandeja se marca como manipulación.
+
+## Documentación de entrega (mesa A09)
+
+| Archivo | Contenido |
+|---------|-----------|
+| `integrantes.txt` | Mesa, URL del MVP, API y repositorio; integrantes pendientes |
+| `docs/despliegue.docx` | Dónde quedó, por qué, cómo se entra y controles activados |
+| `docs/negocio.docx` | Criterios de aceptación, lectura del tablero, precisión de la IA y recomendación por disciplina (2 páginas) |
+| `docs/nota-ia.docx` | Herramientas de IA usadas y tres casos declarados y corregidos |
+| `docs/aportes.docx` | Integrante → aporte → commits (pendiente de completar) |
+| `docs/seguridad.md`, `docs/evidencias/` | Ocho controles y sus evidencias |
+| `docs/marketing.md`, `docs/powerbi.md`, `docs/ia/` | Relacionamiento, Power BI e instrucciones versionadas de la IA |
+
 ## Base de datos
 
 La base de producción ya está creada y cargada en Supabase. **No ejecutes `prisma db push`, `prisma migrate reset` ni el seed contra producción.** `iniciar.sh` lo respeta: con una base remota omite esos pasos.

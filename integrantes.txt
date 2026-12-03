@@ -1,0 +1,17 @@
+CarSystem 360 - Bootcamp 2, nivel alto MVP
+Mesa: A09
+Repositorio: https://github.com/fyepesa/carsystem360
+MVP: https://carsystem360.vercel.app
+API publica:
+  GET  https://carsystem360.vercel.app/api/publico/catalogo
+  POST https://carsystem360.vercel.app/api/publico/solicitudes
+Indicadores (solo lectura, Power BI): https://carsystem360.vercel.app/api/indicadores
+
+Integrantes (pendiente de completar):
+1. [Nombre completo] - [Documento] - [Correo] - [Usuario de GitHub]
+2. [Nombre completo] - [Documento] - [Correo] - [Usuario de GitHub]
+3. [Nombre completo] - [Documento] - [Correo] - [Usuario de GitHub]
+4. [Nombre completo] - [Documento] - [Correo] - [Usuario de GitHub]
+5. [Nombre completo] - [Documento] - [Correo] - [Usuario de GitHub]
+
+Las claves de los usuarios de prueba se entregan solo en el formulario docente.
