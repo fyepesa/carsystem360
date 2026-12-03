@@ -5,26 +5,34 @@ import { audit } from '@/lib/authz'
 import { badRequest, parseBody, serverError } from '@/lib/api'
 import { clientIp, rateLimit } from '@/lib/rate-limit'
 import { verifyUnsubscribe } from '@/lib/marketing'
+import { withConsent } from '@/lib/email-marketing-rules'
 
 export const dynamic = 'force-dynamic'
 
-const schema = z.object({ c: z.string().min(5).max(40), t: z.string().min(10).max(64) })
+const schema = z.object({ c: z.string().min(5).max(40), t: z.string().min(10).max(64), tipo: z.enum(['seguimiento', 'promociones']).default('seguimiento'), m: z.string().regex(/^CMP-\d{1,4}$/).optional() })
 
-/** Baja de recordatorios: el enlace firmado del mensaje retira la autorización de seguimiento comercial. */
+/**
+ * Baja con el enlace firmado del mensaje. tipo=seguimiento (recordatorios de cotización, por defecto) o
+ * tipo=promociones (e-mail marketing): solo se retira la autorización de esa finalidad.
+ */
 export async function POST(req: Request) {
   const rl = rateLimit(`baja:${clientIp(req)}`, 10, 60_000)
   if (!rl.ok) return badRequest('Demasiados intentos. Intente en un minuto.', 429)
   const body = await parseBody(req, schema)
   if (!body.ok) return body.response
-  const { c, t } = body.data
+  const { c, t, tipo, m } = body.data
   try {
     if (!verifyUnsubscribe(c, t)) return badRequest('El enlace no es válido.', 403)
-    const customer = await prisma.customer.findUnique({ where: { id: c }, select: { id: true, code: true } })
+    const customer = await prisma.customer.findUnique({ where: { id: c }, select: { id: true, code: true, commPreferences: true } })
     if (!customer) return badRequest('El enlace no es válido.', 404)
     const fecha = new Date().toISOString().slice(0, 10)
-    await prisma.customer.update({ where: { id: c }, data: { commPreferences: `Seguimiento comercial: retirado (baja ${fecha})` } })
-    await audit(null, 'BAJA_SEGUIMIENTO', 'Customer', c, { cliente: customer.code, ip: clientIp(req) })
-    return NextResponse.json({ message: 'Listo. No le enviaremos más recordatorios comerciales.' })
+    await prisma.customer.update({ where: { id: c }, data: { commPreferences: withConsent(customer.commPreferences, tipo, 'retirado', `baja ${fecha}`) } })
+    // Baja desde un envío de e-mail marketing: se cuenta en las métricas de ese envío.
+    if (tipo === 'promociones' && m) await prisma.integrationEvent.create({ data: { provider: 'email', eventType: 'email.baja', status: 'OK', reference: m, payload: { cliente: c } } })
+    await audit(null, tipo === 'promociones' ? 'BAJA_PROMOCIONES' : 'BAJA_SEGUIMIENTO', 'Customer', c, { cliente: customer.code, ip: clientIp(req) })
+    return NextResponse.json({
+      message: tipo === 'promociones' ? 'Listo. No le enviaremos más ofertas ni promociones por correo.' : 'Listo. No le enviaremos más recordatorios comerciales.',
+    })
   } catch (e) {
     return serverError('Error procesando baja', e)
   }

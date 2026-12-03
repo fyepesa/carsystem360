@@ -17,6 +17,7 @@ const PERMISO: Record<string, PermissionCode> = {
   'seguimiento.plazo_min': 'marketing.manage',
   'seguimiento.plantilla_A': 'marketing.manage',
   'seguimiento.plantilla_B': 'marketing.manage',
+  'email.limite_diario': 'marketing.manage',
   'precios.descuento_segmento.TALLER': 'pricing.promotions',
   'precios.descuento_segmento.PARTICULAR': 'pricing.promotions',
   [OFFER_KEY]: 'pricing.promotions',

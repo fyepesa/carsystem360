@@ -230,7 +230,6 @@ export const NAV_SECTIONS: NavSection[] = [
   { key: 'quotes', label: 'Cotizaciones', href: '/admin/cotizaciones', icon: 'FileText', permission: 'quotes.view', status: 'funcional' },
   { key: 'orders', label: 'Ventas y Pedidos', href: '/admin/pedidos', icon: 'ShoppingCart', permission: 'orders.view', status: 'funcional' },
   { key: 'logistics', label: 'Entregas y Logística', href: '/admin/logistica', icon: 'Truck', permission: 'logistics.view', status: 'funcional' },
-  { key: 'inbox', label: 'Bandeja del asesor', href: '/admin/bandeja', icon: 'Inbox', permission: 'comms.view', status: 'funcional' },
   { key: 'comms', label: 'Atención y Comunicaciones', href: '/admin/atencion', icon: 'MessageSquare', permission: 'comms.view', status: 'funcional' },
   { key: 'marketing', label: 'Marketing y Campañas', href: '/admin/marketing', icon: 'Megaphone', permission: 'marketing.view', status: 'funcional' },
   { key: 'pqr', label: 'PQR y Garantías', href: '/admin/pqr', icon: 'AlertCircle', permission: 'pqr.view', status: 'funcional' },

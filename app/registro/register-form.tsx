@@ -22,6 +22,7 @@ const FIELDS: { key: Field; label: string; type: string; icon: typeof User; plac
 export function RegisterForm() {
   const [values, setValues] = useState<Record<Field, string>>({ name: '', email: '', phone: '', city: '', password: '', confirmPassword: '' })
   const [consent, setConsent] = useState(false)
+  const [promos, setPromos] = useState(false)
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
 
@@ -46,6 +47,7 @@ export function RegisterForm() {
           phone: values.phone.trim() || undefined,
           city: values.city.trim() || undefined,
           dataConsent: consent,
+          promoConsent: promos,
         }),
       })
       const body = (await res.json().catch(() => ({}))) as { error?: string }
@@ -106,6 +108,15 @@ export function RegisterForm() {
           Autorizo a Carsystem Repuestos S.A.S. a tratar mis datos personales para gestionar cotizaciones, pedidos y
           comunicaciones comerciales, conforme a la Ley 1581 de 2012.
         </span>
+      </label>
+      <label className="flex cursor-pointer items-start gap-2.5 rounded-lg bg-muted/60 p-3 text-xs text-muted-foreground">
+        <input
+          type="checkbox"
+          checked={promos}
+          onChange={(e) => setPromos(e.target.checked)}
+          className="mt-0.5 h-4 w-4 shrink-0 accent-[#2563eb]"
+        />
+        <span>Quiero recibir ofertas y promociones en mi correo (opcional; puedo darme de baja desde cualquier correo).</span>
       </label>
       <Button type="submit" className="h-11 w-full bg-navy text-white hover:bg-navy-800 dark:bg-electric dark:hover:bg-electric-dark" loading={loading}>
         {!loading && <UserPlus />}
