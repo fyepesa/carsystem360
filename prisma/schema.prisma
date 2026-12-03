@@ -771,6 +771,17 @@ model DeliveryRoute {
   departure  String
   courier    String?
   status     String     @default("PROGRAMADA")
+  // Mapa y rutas: salida georreferenciada, capacidad del vehículo y resultado de la optimización.
+  departureLat      Float?
+  departureLng      Float?
+  vehicleCapacityKg Decimal?  @db.Decimal(8, 2)
+  vehicleCapacityM3 Decimal?  @db.Decimal(8, 3)
+  distanceKm        Float?
+  durationMin       Int?
+  optimizer         String?
+  optimizedAt       DateTime?
+  routeGeometry     String?
+  aiNotes           String?
   deliveries Delivery[]
   createdAt  DateTime   @default(now())
   updatedAt  DateTime   @updatedAt
@@ -793,6 +804,19 @@ model Delivery {
   dispatchedAt DateTime?
   deliveredAt  DateTime?
   notes        String?
+  // Mapa y rutas: dirección separada, coordenadas (corregibles moviendo el pin), franja, carga y contacto.
+  city         String?
+  neighborhood String?
+  lat          Float?
+  lng          Float?
+  geoSource    String?
+  windowStart  String?
+  windowEnd    String?
+  weightKg     Decimal?       @db.Decimal(8, 2)
+  volumeM3     Decimal?       @db.Decimal(8, 3)
+  contactPhone String?
+  stopOrder    Int?
+  etaAt        DateTime?
   createdAt    DateTime       @default(now())
   updatedAt    DateTime       @updatedAt
 

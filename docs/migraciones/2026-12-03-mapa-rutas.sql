@@ -1,0 +1,28 @@
+-- Mapa y rutas (Entregas y Logística). Solo agrega columnas opcionales: no borra ni cambia datos.
+-- Aplicar en Supabase ANTES de desplegar el código que las usa. Se puede ejecutar dos veces sin error.
+-- AlterTable
+ALTER TABLE "Delivery" ADD COLUMN IF NOT EXISTS "city" TEXT,
+ADD COLUMN IF NOT EXISTS "contactPhone" TEXT,
+ADD COLUMN IF NOT EXISTS "etaAt" TIMESTAMP(3),
+ADD COLUMN IF NOT EXISTS "geoSource" TEXT,
+ADD COLUMN IF NOT EXISTS "lat" DOUBLE PRECISION,
+ADD COLUMN IF NOT EXISTS "lng" DOUBLE PRECISION,
+ADD COLUMN IF NOT EXISTS "neighborhood" TEXT,
+ADD COLUMN IF NOT EXISTS "stopOrder" INTEGER,
+ADD COLUMN IF NOT EXISTS "volumeM3" DECIMAL(8,3),
+ADD COLUMN IF NOT EXISTS "weightKg" DECIMAL(8,2),
+ADD COLUMN IF NOT EXISTS "windowEnd" TEXT,
+ADD COLUMN IF NOT EXISTS "windowStart" TEXT;
+
+-- AlterTable
+ALTER TABLE "DeliveryRoute" ADD COLUMN IF NOT EXISTS "aiNotes" TEXT,
+ADD COLUMN IF NOT EXISTS "departureLat" DOUBLE PRECISION,
+ADD COLUMN IF NOT EXISTS "departureLng" DOUBLE PRECISION,
+ADD COLUMN IF NOT EXISTS "distanceKm" DOUBLE PRECISION,
+ADD COLUMN IF NOT EXISTS "durationMin" INTEGER,
+ADD COLUMN IF NOT EXISTS "optimizedAt" TIMESTAMP(3),
+ADD COLUMN IF NOT EXISTS "optimizer" TEXT,
+ADD COLUMN IF NOT EXISTS "routeGeometry" TEXT,
+ADD COLUMN IF NOT EXISTS "vehicleCapacityKg" DECIMAL(8,2),
+ADD COLUMN IF NOT EXISTS "vehicleCapacityM3" DECIMAL(8,3);
+
