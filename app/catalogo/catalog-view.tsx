@@ -3,10 +3,11 @@
 import { useCallback, useEffect, useState } from 'react'
 import Link from 'next/link'
 import { useSearchParams } from 'next/navigation'
-import { Search, ShieldCheck, AlertTriangle } from 'lucide-react'
+import { Search, ShieldCheck, AlertTriangle, Check, Plus, ShoppingCart, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { MAX_LINEAS, useQuoteCart } from '@/components/public/quote-cart'
 
 type Compat = { marca: string; modelo: string; anios: string; porConfirmar: boolean }
 type Item = {
@@ -51,6 +52,10 @@ export function CatalogView() {
   const [loading, setLoading] = useState(true)
   // Las opciones de filtro se toman de la carga sin filtros para que no se reduzcan al filtrar.
   const [marcas, setMarcas] = useState<{ marca: string; lineas: string[] }[]>([])
+  const cart = useQuoteCart()
+  const [aviso, setAviso] = useState('')
+  const cotizarHref = `/solicitar${campaign ? `?c=${encodeURIComponent(campaign)}` : ''}`
+  const unidades = cart.lines.reduce((s, l) => s + l.cantidad, 0)
 
   const apply = useCallback((f: Filters, r: Awaited<ReturnType<typeof fetchCatalog>>) => {
     if ('error' in r) { setError(r.error); setLoading(false); return }
@@ -83,7 +88,7 @@ export function CatalogView() {
     <div className="space-y-6">
       <div>
         <h1 className="font-display text-2xl font-semibold tracking-tight">Catálogo de repuestos</h1>
-        <p className="mt-1 text-sm text-muted-foreground">Busque por marca, línea y año. Con existencias, la cotización llega a su correo en segundos.</p>
+        <p className="mt-1 text-sm text-muted-foreground">Busque por marca, línea y año y agregue a su cotización todos los repuestos que necesite. Con existencias, la cotización llega a su correo en segundos.</p>
       </div>
 
       <form onSubmit={onSubmit} className="surface-card grid gap-3 p-4 sm:grid-cols-5">
@@ -120,7 +125,7 @@ export function CatalogView() {
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         {(data?.productos ?? []).map((p) => {
           const st = ESTADO[p.estado]
-          const href = `/solicitar?sku=${encodeURIComponent(p.sku)}${campaign ? `&c=${encodeURIComponent(campaign)}` : ''}`
+          const enCarrito = cart.lines.find((l) => l.sku === p.sku)
           return (
             <article key={p.sku} className="surface-card flex flex-col gap-3 p-4">
               <div className="flex items-start justify-between gap-2">
@@ -143,11 +148,42 @@ export function CatalogView() {
                 </ul>
               )}
               {p.garantiaMeses ? <p className="flex items-center gap-1 text-xs text-muted-foreground"><ShieldCheck className="h-3.5 w-3.5" /> Garantía {p.garantiaMeses} meses</p> : null}
-              <Button asChild className="mt-auto"><Link href={href}>Cotizar</Link></Button>
+              {enCarrito ? (
+                <div className="mt-auto flex gap-2">
+                  <Button variant="secondary" className="flex-1" onClick={() => cart.add(p.sku)} title={`Agregar otra unidad de ${p.sku}`}>
+                    <Check className="h-4 w-4" /> En la cotización ({enCarrito.cantidad})
+                  </Button>
+                  <Button variant="outline" size="icon" onClick={() => cart.remove(p.sku)} aria-label={`Quitar ${p.sku} de la cotización`}><X className="h-4 w-4" /></Button>
+                </div>
+              ) : (
+                <Button className="mt-auto" onClick={() => { setAviso(cart.add(p.sku) ? '' : `Máximo ${MAX_LINEAS} referencias por cotización.`) }}>
+                  <Plus className="h-4 w-4" /> Agregar a la cotización
+                </Button>
+              )}
             </article>
           )
         })}
       </div>
+
+      {aviso && <p className="text-sm text-destructive">{aviso}</p>}
+      {cart.ready && cart.lines.length > 0 && (
+        <>
+          <div className="h-20" aria-hidden="true" />
+          <div className="fixed inset-x-0 bottom-0 z-40 border-t bg-background/95 p-3 shadow-lg backdrop-blur">
+            <div className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-1">
+              <p className="min-w-0 truncate text-sm">
+                <ShoppingCart className="mr-1 inline h-4 w-4" />
+                <strong>{cart.lines.length}</strong> referencia(s) · {unidades} unidad(es)
+                <span className="hidden text-muted-foreground sm:inline"> · {cart.lines.map((l) => l.sku).join(', ')}</span>
+              </p>
+              <div className="flex shrink-0 gap-2">
+                <Button variant="ghost" size="sm" onClick={cart.clear} className="px-2">Vaciar</Button>
+                <Button asChild size="sm"><Link href={cotizarHref}>Cotizar {cart.lines.length > 1 ? 'todo' : ''}</Link></Button>
+              </div>
+            </div>
+          </div>
+        </>
+      )}
     </div>
   )
 }

@@ -124,11 +124,13 @@ export async function loadCase(interactionId: string): Promise<{ case: CaseFile;
     },
   })
   if (!i || !i.product) return null
-  // notes = "N × SKU · Vehículo: X · mensaje"
+  // notes = "N × SKU + N × SKU · Vehículo: X · mensaje" (la primera referencia es la del producto de la interacción)
   const parts = (i.notes ?? '').split(' · ')
-  const qty = Number(/^(\d+)\s*×/.exec(parts[0] ?? '')?.[1] ?? 1)
+  const [firstLine, ...otherLines] = (parts[0] ?? '').split(' + ')
+  const qty = Number(/^(\d+)\s*×/.exec(firstLine ?? '')?.[1] ?? 1)
   const vehPart = parts.find((p) => p.startsWith('Vehículo: '))
-  const mensaje = parts.filter((p, idx) => idx > 0 && p !== vehPart).join(' · ') || null
+  const resto = parts.filter((p, idx) => idx > 0 && p !== vehPart).join(' · ')
+  const mensaje = [otherLines.length ? `También pide: ${otherLines.join(', ')}.` : '', resto].filter(Boolean).join(' ') || null
   return {
     code: i.code,
     tags: i.tags,

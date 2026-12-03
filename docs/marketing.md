@@ -24,7 +24,7 @@ Precio de lista del catálogo − (descuento del segmento + oferta vigente). Si 
 |---|---|---|
 | `marketing.roas_bajo` | Una campaña iniciada y con inversión queda bajo el umbral. Se revisa al abrir la pestaña (máximo un aviso al día por campaña) o con «Enviar alertas ahora» | `campana`, `nombre`, `roas`, `umbral`, `inversion`, `ventas`, `mensaje` |
 | `recordatorio.cotizacion` | Se cumple el plazo de una cotización abierta de un cliente que autorizó seguimiento | `para`, `asunto`, `mensaje`, `enlaceBaja`, `numero` (1 o 2), `version` (A o B) |
-| `cotizacion.automatica` | Ya existía; ahora trae `descuentoPct`, `descuento` y `oferta` | |
+| `cotizacion.automatica` | Ya existía; ahora trae `descuentoPct`, `descuento`, `oferta` y, con varios productos, `lineas`, `detalleTexto` y `detalleHtml` | Ver `docs/make-cotizacion.md` |
 
 En Make agregue una ruta por cada evento (filtro `evento = …`). El correo del recordatorio debe incluir `enlaceBaja`.
 
