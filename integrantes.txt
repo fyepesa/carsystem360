@@ -1,6 +1,6 @@
 CarSystem 360 - Bootcamp 2, nivel alto MVP
 Mesa: A09
-Repositorio: https://github.com/fyepesa/carsystem-mesa-a09
+Repositorio: https://github.com/fyepesa/carsystem360
 MVP: https://carsystem360.vercel.app
 API publica:
   GET  https://carsystem360.vercel.app/api/publico/catalogo
