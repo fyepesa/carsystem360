@@ -5,7 +5,7 @@
 import { createHmac, timingSafeEqual } from 'node:crypto'
 import { prisma } from '@/lib/db'
 import { getSetting } from '@/lib/settings'
-import { EMAIL_PROVIDERS, deliverEmail, emailProvider, resendSentToday } from '@/lib/email'
+import { EMAIL_PROVIDERS, deliverEmail, deliverEmailDetailed, emailProvider, resendSentToday } from '@/lib/email'
 import { oneClickUrl } from '@/lib/email-templates'
 import { nextCode, withCodeRetry } from '@/lib/api'
 import { appUrl, launchOffer, loadCampaigns, loadRfm, unsubscribeLink } from '@/lib/marketing'
@@ -140,12 +140,12 @@ function personalize(input: Pick<EnvioInput, 'asunto' | 'mensaje'>, vars: Record
 }
 
 /** Correo de prueba al usuario que lo pide (no cuenta en métricas ni crea campaña). */
-export async function sendTest(input: Omit<EnvioInput, 'filtro'>): Promise<string> {
+export async function sendTest(input: Omit<EnvioInput, 'filtro'>): Promise<{ status: string; detalle?: string }> {
   const { vars } = await offerVars()
   const enlace = `${appUrl()}/catalogo`
   const mail = personalize(input, vars, input.usuario.name.split(' ')[0], enlace, `${appUrl()}/baja`)
   const asunto = `[PRUEBA] ${mail.asunto}`
-  return deliverEmail(EMAIL_EVENT, 'PRUEBA', { para: input.usuario.email, asunto, html: mail.html, texto: mail.texto }, {
+  return deliverEmailDetailed(EMAIL_EVENT, 'PRUEBA', { para: input.usuario.email, asunto, html: mail.html, texto: mail.texto }, {
     prueba: true, para: input.usuario.email, cliente: input.usuario.name,
     asunto, html: mail.html, texto: mail.texto, enlaceBaja: `${appUrl()}/baja`,
   })

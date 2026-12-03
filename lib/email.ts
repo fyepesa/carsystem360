@@ -96,7 +96,14 @@ export async function sendViaResend(m: Mensaje, idempotencyKey?: string): Promis
 export async function deliverEmail(
   eventType: string, reference: string, mensaje: Mensaje | null, makePayload: Record<string, unknown>, idempotencyKey?: string,
 ): Promise<NotifyStatus> {
-  if (emailProvider() === 'make') return notifyMake(eventType, reference, makePayload)
+  return (await deliverEmailDetailed(eventType, reference, mensaje, makePayload, idempotencyKey)).status
+}
+
+/** Igual que deliverEmail, pero devuelve también el motivo del rechazo (para mostrarlo en pantalla). */
+export async function deliverEmailDetailed(
+  eventType: string, reference: string, mensaje: Mensaje | null, makePayload: Record<string, unknown>, idempotencyKey?: string,
+): Promise<{ status: NotifyStatus; detalle?: string }> {
+  if (emailProvider() === 'make') return { status: await notifyMake(eventType, reference, makePayload) }
   const to = mensaje ? (Array.isArray(mensaje.para) ? mensaje.para : [mensaje.para]).filter(Boolean) : []
   const r: ResendResult = mensaje && to.length
     ? await sendViaResend({ ...mensaje, para: to }, idempotencyKey)
@@ -109,7 +116,18 @@ export async function deliverEmail(
   } catch (e) {
     console.error('No se pudo registrar el envío de correo', e)
   }
-  return r.status
+  return { status: r.status, detalle: r.detalle }
+}
+
+/** Explica en español los rechazos más comunes de Resend. */
+export function explainResendError(detalle: string | undefined): string {
+  const d = detalle ?? ''
+  const dom = /The (\S+) domain is not verified/i.exec(d)?.[1]
+  if (dom) return `Resend rechazó el correo porque el dominio ${dom} no está verificado. Revise en resend.com/domains que aparezca como «Verified» y que EMAIL_FROM use exactamente ese dominio.`
+  if (/only send testing emails/i.test(d)) return 'Resend rechazó el correo: con el remitente de prueba solo se puede enviar al correo dueño de la cuenta. Configure EMAIL_FROM con un dominio verificado.'
+  if (/daily_quota_exceeded|monthly_quota_exceeded/i.test(d)) return 'Se alcanzó el cupo de Resend (100 al día o 3.000 al mes en el plan gratuito).'
+  if (/HTTP 401|HTTP 403 .*api key|invalid_api_key|restricted_api_key/i.test(d)) return 'Resend no aceptó la clave: revise RESEND_API_KEY en Vercel (permiso de envío) y redespliegue.'
+  return `Resend no aceptó el correo${d ? `: ${d}` : ''}.`
 }
 
 // ───────────── Destinatarios internos ─────────────
