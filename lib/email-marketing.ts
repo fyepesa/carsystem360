@@ -1,11 +1,12 @@
 // E-mail marketing (Marketing y Campañas → E-mail marketing): base de clientes con su autorización,
-// envío de promociones por el escenario de Make (evento email.promocion), clics y bajas por envío.
+// envío de promociones (evento email.promocion) por Resend o, como respaldo, por Make; clics, bajas y rebotes por envío.
 // Sin cambios de esquema: cada envío es una Campaign (canal «Correo electrónico») y los eventos
 // (entregas, clics, bajas) quedan en IntegrationEvent con la campaña como referencia.
 import { createHmac, timingSafeEqual } from 'node:crypto'
 import { prisma } from '@/lib/db'
 import { getSetting } from '@/lib/settings'
-import { notifyMake } from '@/lib/notify'
+import { EMAIL_PROVIDERS, deliverEmail, emailProvider, resendSentToday } from '@/lib/email'
+import { oneClickUrl } from '@/lib/email-templates'
 import { nextCode, withCodeRetry } from '@/lib/api'
 import { appUrl, launchOffer, loadCampaigns, loadRfm, unsubscribeLink } from '@/lib/marketing'
 import { offerActive } from '@/lib/marketing-rules'
@@ -17,8 +18,10 @@ import {
 export const EMAIL_CHANNEL = 'Correo electrónico'
 export const EMAIL_EVENT = 'email.promocion'
 export const LIMITE_DEFECTO = 100
-/** Tope por envío: el envío corre dentro de una función de Vercel (60 s) y Make procesa en cola. */
+/** Tope por envío: el envío corre dentro de una función de Vercel (60 s). */
 export const MAX_POR_ENVIO = 200
+/** Correos que se guardan cada día para cotizaciones, respuestas y recordatorios cuando se envía por Resend. */
+export const RESERVA_DEFECTO = 20
 
 // ───────────── Base de clientes ─────────────
 
@@ -70,7 +73,20 @@ export function startOfDayCO(now = new Date()): Date {
   return new Date(Date.UTC(co.getUTCFullYear(), co.getUTCMonth(), co.getUTCDate(), 5))
 }
 
+/** Reserva diaria para correos transaccionales (solo aplica con Resend, cuyo cupo diario es compartido). */
+export async function transactionalReserve(): Promise<number> {
+  if (emailProvider() !== 'resend') return 0
+  const n = Number(await getSetting('email.reserva_transaccional', String(RESERVA_DEFECTO)))
+  return Number.isInteger(n) && n >= 0 ? n : RESERVA_DEFECTO
+}
+
+/**
+ * Correos que ya cuentan contra el límite diario.
+ * Con Resend: todos los correos del día (el cupo de Resend es uno solo y se reinicia a medianoche UTC) más la reserva
+ * para los transaccionales. Con Make: solo las promociones del día en Colombia, como antes.
+ */
 export async function sentToday(now = new Date()): Promise<number> {
+  if (emailProvider() === 'resend') return (await resendSentToday(now)) + (await transactionalReserve())
   return prisma.integrationEvent.count({ where: { provider: 'make', eventType: EMAIL_EVENT, status: 'ENVIADO', createdAt: { gte: startOfDayCO(now) } } })
 }
 
@@ -128,9 +144,10 @@ export async function sendTest(input: Omit<EnvioInput, 'filtro'>): Promise<strin
   const { vars } = await offerVars()
   const enlace = `${appUrl()}/catalogo`
   const mail = personalize(input, vars, input.usuario.name.split(' ')[0], enlace, `${appUrl()}/baja`)
-  return notifyMake(EMAIL_EVENT, 'PRUEBA', {
+  const asunto = `[PRUEBA] ${mail.asunto}`
+  return deliverEmail(EMAIL_EVENT, 'PRUEBA', { para: input.usuario.email, asunto, html: mail.html, texto: mail.texto }, {
     prueba: true, para: input.usuario.email, cliente: input.usuario.name,
-    asunto: `[PRUEBA] ${mail.asunto}`, html: mail.html, texto: mail.texto, enlaceBaja: `${appUrl()}/baja`,
+    asunto, html: mail.html, texto: mail.texto, enlaceBaja: `${appUrl()}/baja`,
   })
 }
 
@@ -159,19 +176,24 @@ export async function sendCampaign(input: EnvioInput): Promise<EnvioResult> {
   })
 
   const counts = { ENVIADO: 0, ERROR: 0, NO_CONFIGURADO: 0 }
-  // De a 5 en paralelo: Make recibe el lote rápido sin saturar el webhook.
-  for (let i = 0; i < lote.length; i += 5) {
+  // De a 4 en paralelo con una pausa corta: Resend admite 10 solicitudes por segundo y Make recibe el lote sin saturarse.
+  for (let i = 0; i < lote.length; i += 4) {
+    const t0 = Date.now()
     const results = await Promise.all(
-      lote.slice(i, i + 5).map((r) => {
+      lote.slice(i, i + 4).map((r) => {
         const enlace = clickLink(campaign.code, r.id)
         const baja = `${unsubscribeLink(r.id, 'promociones')}&m=${encodeURIComponent(campaign.code)}`
         const mail = personalize(input, vars, r.saludo, enlace, baja)
-        return notifyMake(EMAIL_EVENT, campaign.code, {
-          campana: campaign.code, para: r.correo, cliente: r.nombre, asunto: mail.asunto, html: mail.html, texto: mail.texto, enlaceBaja: baja,
-        })
+        return deliverEmail(EMAIL_EVENT, campaign.code,
+          { para: r.correo!, asunto: mail.asunto, html: mail.html, texto: mail.texto, bajaUrl: oneClickUrl(baja), cliente: r.id },
+          { campana: campaign.code, para: r.correo, cliente: r.nombre, asunto: mail.asunto, html: mail.html, texto: mail.texto, enlaceBaja: baja },
+          `${campaign.code}-${r.id}`,
+        )
       }),
     )
     for (const s of results) counts[s]++
+    const wait = 500 - (Date.now() - t0)
+    if (wait > 0 && i + 4 < lote.length) await new Promise((res) => setTimeout(res, wait))
   }
   await prisma.campaign.update({ where: { id: campaign.id }, data: { reach: counts.ENVIADO } })
   return {
@@ -194,7 +216,7 @@ export async function loadEnvios(): Promise<EnvioRow[]> {
   if (!campaigns.length) return []
   const codes = campaigns.map((c) => c.code)
   const [entregas, eventos, { metrics }] = await Promise.all([
-    prisma.integrationEvent.groupBy({ by: ['reference', 'status'], where: { provider: 'make', eventType: EMAIL_EVENT, reference: { in: codes } }, _count: { _all: true } }),
+    prisma.integrationEvent.groupBy({ by: ['reference', 'status'], where: { provider: { in: EMAIL_PROVIDERS }, eventType: EMAIL_EVENT, reference: { in: codes } }, _count: { _all: true } }),
     prisma.integrationEvent.findMany({ where: { provider: 'email', reference: { in: codes } }, select: { reference: true, eventType: true, payload: true } }),
     loadCampaigns(),
   ])
@@ -207,8 +229,9 @@ export async function loadEnvios(): Promise<EnvioRow[]> {
     const m = byCode.get(c.code)
     return {
       codigo: c.code, asunto: c.name.replace(/^E-mail: /, ''), segmento: c.objective ?? '', fecha: c.startDate,
-      destinatarios: n(), entregados: n('ENVIADO'), errores: n('ERROR') + n('NO_CONFIGURADO'),
-      clicsUnicos: uniq('email.clic'), bajas: uniq('email.baja'),
+      // Rebotes y quejas llegan por el webhook de Resend; los entregados descuentan los rebotes.
+      destinatarios: n(), entregados: Math.max(0, n('ENVIADO') - uniq('email.rebotado')), errores: n('ERROR') + n('NO_CONFIGURADO'),
+      clicsUnicos: uniq('email.clic'), bajas: uniq('email.baja'), rebotes: uniq('email.rebotado'), quejas: uniq('email.queja'),
       solicitudes: m?.newRequests ?? 0, ventas: m?.newSales ?? 0, valorVentas: m?.newSalesValue ?? 0,
     }
   })

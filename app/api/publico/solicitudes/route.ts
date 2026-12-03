@@ -6,7 +6,9 @@ import { badRequest, nextCode, optText, parseBody, reqText, serverError, withCod
 import { computeLines } from '@/lib/pricing'
 import { responseHours, validUntilFrom } from '@/lib/price-rules'
 import { minMarginPct, quoteValidityDays } from '@/lib/settings'
-import { notifyMake } from '@/lib/notify'
+import { deliverEmail, internalRecipients } from '@/lib/email'
+import { avisoInternoEmail, cotizacionEmail } from '@/lib/email-templates'
+import { appUrl } from '@/lib/marketing'
 import { clientIp, rateLimit } from '@/lib/rate-limit'
 import { SOLICITUD_CHANNELS } from '@/lib/catalogs'
 import { analyzeInteraction } from '@/lib/ai-inbox'
@@ -58,7 +60,7 @@ class FlowError extends Error {}
 /**
  * Solicitud pública de cotización (sin sesión), con uno o varios productos.
  * - Líneas con existencias: la API calcula precio (catálogo) y vigencia, registra la hora, crea UNA cotización
- *   ENVIADA con todas esas líneas y avisa a Make para que envíe el correo en segundos.
+ *   ENVIADA con todas esas líneas y envía el correo en segundos (Resend, o Make como respaldo).
  * - Líneas sin existencias suficientes: quedan juntas en UNA solicitud ABIERTA en la bandeja del asesor.
  * - Si hay de ambas, se hacen las dos cosas (modo MIXTA).
  */
@@ -238,15 +240,25 @@ export async function POST(req: Request) {
     if (advisor) {
       const lineas = split.asesor.map((l) => ({ sku: l.sku, producto: bySku.get(l.sku)!.name, cantidad: l.cantidad, disponible: l.disponible }))
       pendientes = { solicitud: advisor.code, lineas }
-      await notifyMake('solicitud.sin_existencias', advisor.code, {
-        solicitud: advisor.code, cliente: customer.name,
-        // Campos de un producto (compatibles con el escenario actual): con varios, se listan juntos.
-        sku: lineas.map((l) => l.sku).join(', '), producto: lineas.map((l) => l.producto).join(', '),
-        cantidad: lineas.reduce((s, l) => s + l.cantidad, 0),
-        lineas, detalleTexto: lineas.map((l) => `${l.cantidad} × ${l.sku} ${l.producto} (disponible ${l.disponible})`).join('\n'),
-        cotizacionAutomatica: result.quotation?.number ?? null,
-        canal: d.canal, destinatario: 'asesores',
-      })
+      const detalleTexto = lineas.map((l) => `${l.cantidad} × ${l.sku} ${l.producto} (disponible ${l.disponible})`).join('\n')
+      const asesores = await internalRecipients('asesores')
+      await deliverEmail('solicitud.sin_existencias', advisor.code,
+        asesores.length ? avisoInternoEmail({
+          para: asesores, asunto: `Solicitud ${advisor.code} sin existencias · ${customer.name}`,
+          mensaje: `${customer.name} pidió por ${d.canal} referencias sin existencias suficientes:\n\n${detalleTexto}${result.quotation ? `\n\nEl resto quedó en la cotización automática ${result.quotation.number}.` : ''}\n\nRespóndale desde la bandeja del asesor.`,
+          enlace: `${appUrl()}/admin/atencion?vista=bandeja`, boton: 'Abrir la bandeja',
+        }) : null,
+        {
+          solicitud: advisor.code, cliente: customer.name,
+          // Campos de un producto (compatibles con el escenario actual): con varios, se listan juntos.
+          sku: lineas.map((l) => l.sku).join(', '), producto: lineas.map((l) => l.producto).join(', '),
+          cantidad: lineas.reduce((s, l) => s + l.cantidad, 0),
+          lineas, detalleTexto,
+          cotizacionAutomatica: result.quotation?.number ?? null,
+          canal: d.canal, destinatario: 'asesores',
+        },
+        `sin-existencias-${advisor.code}`,
+      )
       // Clasificación con IA después de responder al cliente (no retrasa la respuesta).
       const interactionId = advisor.id
       after(async () => {
@@ -268,18 +280,24 @@ export async function POST(req: Request) {
     const unaLinea = quoted.length === 1 ? quoted[0] : null
     const maxPct = Math.max(...quoted.map((l) => l.descuentoPct))
     const lineas: QuotedLine[] = quoted.map((l) => ({ sku: l.sku, producto: l.producto, cantidad: l.cantidad, precioUnitario: l.precioUnitario, descuentoPct: l.descuentoPct, totalLinea: l.totalLinea }))
-    const correo = await notifyMake('cotizacion.automatica', q.number, {
+    const vigenteHasta = q.validUntil?.toISOString().slice(0, 10)
+    const ofertaTexto = activeOffer ? `${activeOffer.nombre} (${activeOffer.codigo})` : null
+    const pendientesAsesor = advisor ? { solicitud: advisor.code, detalle: split.asesor.map((l) => `${l.cantidad} × ${l.sku}`).join(', ') } : null
+    const correo = await deliverEmail('cotizacion.automatica', q.number, cotizacionEmail({
+      cotizacion: q.number, para: d.correo, cliente: customer.name, canal: d.canal, lineas,
+      subtotal: Number(q.subtotal), descuento: Number(q.discount), iva: Number(q.tax), total: Number(q.total),
+      vigenteHasta, oferta: ofertaTexto, pendientesAsesor, enlace: `${appUrl()}/catalogo`,
+    }), {
       cotizacion: q.number, para: d.correo, cliente: customer.name, canal: d.canal,
       // Campos de un producto (compatibles con el correo actual). Con varios productos: sku y producto listan todos,
       // cantidad suma las unidades y precioUnitario va vacío; use detalleTexto o detalleHtml en el correo.
       sku: lineas.map((l) => l.sku).join(', '), producto: unaLinea ? unaLinea.producto : lineas.map((l) => `${l.producto} (${l.cantidad})`).join(', '),
       cantidad: lineas.reduce((s, l) => s + l.cantidad, 0), precioUnitario: unaLinea ? unaLinea.precioUnitario : null,
       lineas, numeroLineas: lineas.length, detalleTexto: detailText(lineas), detalleHtml: detailHtml(lineas),
-      descuentoPct: maxPct, oferta: activeOffer ? `${activeOffer.nombre} (${activeOffer.codigo})` : null, descuento: Number(q.discount),
+      descuentoPct: maxPct, oferta: ofertaTexto, descuento: Number(q.discount),
       subtotal: Number(q.subtotal), iva: Number(q.tax), total: Number(q.total),
-      vigenteHasta: q.validUntil?.toISOString().slice(0, 10), autorizaSeguimiento: d.autorizaSeguimiento,
-      pendientesAsesor: advisor ? { solicitud: advisor.code, detalle: split.asesor.map((l) => `${l.cantidad} × ${l.sku}`).join(', ') } : null,
-    })
+      vigenteHasta, autorizaSeguimiento: d.autorizaSeguimiento, pendientesAsesor,
+    }, `cotizacion-${q.number}`)
     // Seguimiento: aprovecha la petición para enviar los recordatorios que ya cumplieron el plazo.
     after(async () => {
       try { await processReminders() } catch (e) { console.error('No se pudieron procesar los recordatorios', e) }

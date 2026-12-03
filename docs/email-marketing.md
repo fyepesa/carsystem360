@@ -23,7 +23,11 @@ Seguimiento comercial: autorizado; Promociones por correo: autorizado (formulari
 
 El formato anterior (una sola cláusula de seguimiento) se sigue leyendo igual.
 
-## Escenario de Make
+## Envío
+
+Con `RESEND_API_KEY` el envío sale por Resend, con baja de un clic en las cabeceras y rebotes y quejas por webhook (ver `docs/correo-resend.md`). Sin esa variable se usa el escenario de Make de abajo.
+
+## Escenario de Make (respaldo)
 
 El sistema envía un webhook por destinatario al mismo `MAKE_WEBHOOK_URL`, con `evento = email.promocion`:
 

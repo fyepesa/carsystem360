@@ -18,7 +18,9 @@ Al registrar una campaña se puede dar un **código del enlace** (p. ej. `LANZA-
 
 Precio de lista del catálogo − (descuento del segmento + oferta vigente). Si la suma rompe el margen mínimo (`precios.margen_minimo_pct`), el descuento se limita solo al máximo permitido; sin costo conocido no hay descuento. Por defecto: talleres 5 %, particulares 0 %, oferta «Oferta de inauguración» (LANZA-CS360) 5 % del 2026-12-03 al 2026-12-12.
 
-## Eventos nuevos hacia Make
+## Eventos de correo
+
+Desde la migración a Resend estos eventos se envían directamente por correo (ver `docs/correo-resend.md`); los campos de abajo son los que recibe Make cuando se usa como respaldo.
 
 | Evento | Cuándo | Campos útiles |
 |---|---|---|
@@ -30,12 +32,12 @@ En Make agregue una ruta por cada evento (filtro `evento = …`). El correo del 
 
 ## Cuándo se envían los recordatorios
 
-No hay un proceso corriendo todo el tiempo en Vercel (plan Hobby). Los recordatorios pendientes se envían:
+Los recordatorios pendientes se envían:
 
 1. al llegar cualquier solicitud pública nueva;
 2. al abrir la pestaña Recordatorios A/B;
 3. con el botón «Enviar pendientes ahora»;
-4. desde un programador externo: `GET /api/marketing/recordatorios` con la cabecera `Authorization: Bearer <CRON_SECRET>` (variable de entorno de al menos 16 caracteres). Sirve un escenario programado de Make o cron-job.org cada pocos minutos.
+4. con la tarea programada de Vercel (`vercel.json` → `schedules`, cada hora de 7 a. m. a 8 p. m. en Colombia): `GET /api/marketing/recordatorios` con la cabecera `Authorization: Bearer <CRON_SECRET>` (variable de entorno de al menos 16 caracteres). La alerta de ROAS tiene otra tarea diaria a las 8 a. m.
 
 Para la prueba del jurado: plazo de 2 minutos en la pestaña, enviar una solicitud con la casilla de seguimiento marcada y, pasados 2 minutos, abrir la pestaña o pulsar el botón.
 

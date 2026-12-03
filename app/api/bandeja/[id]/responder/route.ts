@@ -4,7 +4,8 @@ import { prisma } from '@/lib/db'
 import { apiGuard, audit } from '@/lib/authz'
 import { badRequest, parseBody, serverError } from '@/lib/api'
 import { ownEmployeeCode } from '@/lib/scope'
-import { notifyMake } from '@/lib/notify'
+import { deliverEmail, emailProvider } from '@/lib/email'
+import { respuestaAsesorEmail } from '@/lib/email-templates'
 import { draftViolations, setTag, tagValue } from '@/lib/ai-inbox-rules'
 
 export const dynamic = 'force-dynamic'
@@ -15,7 +16,7 @@ const schema = z.object({
 })
 
 /**
- * El asesor confirma (y puede editar) la respuesta. Solo entonces se envía al cliente por Make.
+ * El asesor confirma (y puede editar) la respuesta. Solo entonces se envía al cliente por correo (Resend o Make).
  * Queda registrada la hora de primera respuesta, el asesor y si el texto final difiere del borrador de la IA.
  */
 export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
@@ -48,12 +49,16 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     const now = new Date()
     const minutes = Math.max(0, Math.round((now.getTime() - i.occurredAt.getTime()) / 60_000))
 
-    const envio = await notifyMake('respuesta.asesor', i.code, {
-      solicitud: i.code, para: i.customer.email, cliente: i.customer.name, canal: i.channel,
-      sku: i.product?.sku ?? null, producto: i.product?.name ?? null, mensaje: d.mensaje,
-      asunto: `Carsystem 360 · Respuesta a su solicitud ${i.code}`,
-    })
-    if (envio === 'ERROR') return badRequest('No se pudo enviar el correo (Make no respondió). Intente de nuevo.', 502)
+    const asunto = `Carsystem 360 · Respuesta a su solicitud ${i.code}`
+    const envio = await deliverEmail('respuesta.asesor', i.code,
+      respuestaAsesorEmail({ solicitud: i.code, para: i.customer.email, cliente: i.customer.name, mensaje: d.mensaje, asunto }),
+      {
+        solicitud: i.code, para: i.customer.email, cliente: i.customer.name, canal: i.channel,
+        sku: i.product?.sku ?? null, producto: i.product?.name ?? null, mensaje: d.mensaje, asunto,
+      },
+    )
+    const via = emailProvider() === 'resend' ? 'Resend' : 'Make'
+    if (envio === 'ERROR') return badRequest(`No se pudo enviar el correo (${via} no lo aceptó). Intente de nuevo.`, 502)
 
     const urgencia = d.urgencia ?? tagValue(i.tags, 'urgencia')
     await prisma.$transaction([
@@ -72,7 +77,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
       alertasTextoFinal: draftViolations(d.mensaje),
     })
     return NextResponse.json({
-      message: envio === 'ENVIADO' ? `Respuesta enviada a ${i.customer.email}.` : 'Respuesta registrada. El correo no está configurado (MAKE_WEBHOOK_URL).',
+      message: envio === 'ENVIADO' ? `Respuesta enviada a ${i.customer.email}.` : 'Respuesta registrada. El correo no está configurado (falta RESEND_API_KEY o MAKE_WEBHOOK_URL).',
     })
   } catch (e) {
     return serverError('Error respondiendo solicitud', e)

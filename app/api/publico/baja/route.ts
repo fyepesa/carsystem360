@@ -18,9 +18,20 @@ const schema = z.object({ c: z.string().min(5).max(40), t: z.string().min(10).ma
 export async function POST(req: Request) {
   const rl = rateLimit(`baja:${clientIp(req)}`, 10, 60_000)
   if (!rl.ok) return badRequest('Demasiados intentos. Intente en un minuto.', 429)
-  const body = await parseBody(req, schema)
-  if (!body.ok) return body.response
-  const { c, t, tipo, m } = body.data
+  // Baja de un clic desde Gmail/Outlook (RFC 8058): POST con «List-Unsubscribe=One-Click» y los datos en la URL.
+  const oneClick = (req.headers.get('content-type') ?? '').includes('application/x-www-form-urlencoded')
+  let data: z.infer<typeof schema>
+  if (oneClick) {
+    const q = new URL(req.url).searchParams
+    const parsed = schema.safeParse({ c: q.get('c') ?? '', t: q.get('t') ?? '', tipo: q.get('tipo') ?? undefined, m: q.get('m') ?? undefined })
+    if (!parsed.success) return badRequest('El enlace no es válido.')
+    data = parsed.data
+  } else {
+    const body = await parseBody(req, schema)
+    if (!body.ok) return body.response
+    data = body.data
+  }
+  const { c, t, tipo, m } = data
   try {
     if (!verifyUnsubscribe(c, t)) return badRequest('El enlace no es válido.', 403)
     const customer = await prisma.customer.findUnique({ where: { id: c }, select: { id: true, code: true, commPreferences: true } })

@@ -18,6 +18,9 @@ const PERMISO: Record<string, PermissionCode> = {
   'seguimiento.plantilla_A': 'marketing.manage',
   'seguimiento.plantilla_B': 'marketing.manage',
   'email.limite_diario': 'marketing.manage',
+  'email.reserva_transaccional': 'marketing.manage',
+  'correo.marketing': 'marketing.manage',
+  'correo.asesores': 'marketing.manage',
   'precios.descuento_segmento.TALLER': 'pricing.promotions',
   'precios.descuento_segmento.PARTICULAR': 'pricing.promotions',
   [OFFER_KEY]: 'pricing.promotions',
@@ -59,9 +62,12 @@ export async function PATCH(req: Request) {
     value = JSON.stringify(o.data)
   } else {
     value = (d.valor ?? '').replace(/\s+$/, '')
-    const invalid = validateSetting(d.clave, d.clave.startsWith('seguimiento.plantilla') ? value : value.replace(',', '.'))
+    // Textos y listas de correos se guardan tal cual; en los números la coma decimal pasa a punto.
+    const literal = d.clave.startsWith('seguimiento.plantilla') || d.clave.startsWith('correo.')
+    if (d.clave.startsWith('correo.')) value = value.trim().toLowerCase()
+    const invalid = validateSetting(d.clave, literal ? value : value.replace(',', '.'))
     if (invalid) return badRequest(invalid)
-    if (!d.clave.startsWith('seguimiento.plantilla')) value = value.replace(',', '.')
+    if (!literal) value = value.replace(',', '.')
   }
   try {
     const prev = await prisma.systemSetting.findUnique({ where: { key: d.clave }, select: { value: true } })
@@ -82,7 +88,8 @@ export async function PATCH(req: Request) {
       aviso = marginWarning(limits, total, margin)
     }
     await audit(g.user, 'CAMBIAR_PARAMETRO_MARKETING', 'SystemSetting', d.clave, { anterior: prev?.value ?? '(por defecto)', nuevo: value, avisoMargen: aviso })
-    return NextResponse.json({ message: aviso ? `Guardado. ${aviso}` : 'Guardado. Ninguna referencia queda por debajo del margen mínimo.', aviso })
+    const message = aviso ? `Guardado. ${aviso}` : d.clave.startsWith('precios.') ? 'Guardado. Ninguna referencia queda por debajo del margen mínimo.' : 'Guardado.'
+    return NextResponse.json({ message, aviso })
   } catch (e) {
     return serverError('Error guardando parámetro de marketing', e)
   }

@@ -4,6 +4,7 @@ import { apiGuard, audit } from '@/lib/authz'
 import { badRequest, parseBody, serverError } from '@/lib/api'
 import { hasPermission } from '@/lib/rbac'
 import { MAX_POR_ENVIO, sendCampaign, sendTest } from '@/lib/email-marketing'
+import { emailProvider, usingTestSender } from '@/lib/email'
 import { describeSegment, unknownVars } from '@/lib/email-marketing-rules'
 import { RFM_SEGMENTS } from '@/lib/marketing-rules'
 
@@ -36,8 +37,11 @@ export async function POST(req: Request) {
     if (d.accion === 'prueba') {
       const estado = await sendTest({ asunto: d.asunto, mensaje: d.mensaje, usuario })
       await audit(g.user, 'EMAIL_PRUEBA', 'Campaign', undefined, { asunto: d.asunto, estado })
-      if (estado === 'NO_CONFIGURADO') return badRequest('El envío por Make no está configurado (falta MAKE_WEBHOOK_URL).', 503)
-      if (estado === 'ERROR') return badRequest('Make no recibió el correo de prueba. Revise el escenario e intente de nuevo.', 502)
+      if (estado === 'NO_CONFIGURADO') return badRequest('El envío de correos no está configurado (falta RESEND_API_KEY o MAKE_WEBHOOK_URL).', 503)
+      if (estado === 'ERROR') {
+        if (usingTestSender()) return badRequest('Resend no aceptó el correo. Con el remitente de prueba solo se puede enviar al correo dueño de la cuenta de Resend; para enviar a otros, verifique un dominio propio.', 502)
+        return badRequest(`${emailProvider() === 'resend' ? 'Resend' : 'Make'} no aceptó el correo de prueba. Intente de nuevo.`, 502)
+      }
       return NextResponse.json({ message: `Correo de prueba enviado a ${g.user.email}. Revise también la carpeta de spam.` })
     }
     const filtro = { tipo: d.tipo, rfm: d.rfm, ciudad: d.ciudad }
@@ -48,9 +52,9 @@ export async function POST(req: Request) {
     }
     await audit(g.user, 'EMAIL_MARKETING_ENVIO', 'Campaign', r.campana || undefined, { ...r, asunto: d.asunto, segmento: describeSegment(filtro) })
     if (!r.campana) return badRequest(r.destinatarios ? 'Hoy ya se alcanzó el límite diario de correos. Intente mañana o súbalo en el límite diario.' : 'No hay clientes autorizados en ese segmento.', 409)
-    const partes = [`Envío ${r.campana}: ${r.enviados} correo(s) entregados a Make`]
-    if (r.errores) partes.push(`${r.errores} con error`)
-    if (r.noConfigurado) partes.push(`${r.noConfigurado} sin enviar porque falta MAKE_WEBHOOK_URL`)
+    const partes = [`Envío ${r.campana}: ${r.enviados} correo(s) aceptados por ${emailProvider() === 'resend' ? 'Resend' : 'Make'}`]
+    if (r.errores) partes.push(`${r.errores} con error${usingTestSender() ? ' (el remitente de prueba de Resend solo entrega al correo de la cuenta)' : ''}`)
+    if (r.noConfigurado) partes.push(`${r.noConfigurado} sin enviar porque falta RESEND_API_KEY o MAKE_WEBHOOK_URL`)
     if (r.omitidosPorCupo) partes.push(`${r.omitidosPorCupo} quedan para otro día por el límite diario`)
     return NextResponse.json({ message: `${partes.join(', ')}.`, ...r })
   } catch (e) {

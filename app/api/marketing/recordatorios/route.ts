@@ -1,22 +1,13 @@
 import { NextResponse } from 'next/server'
-import { timingSafeEqual } from 'node:crypto'
 import { apiGuard, audit } from '@/lib/authz'
 import { serverError } from '@/lib/api'
 import { processReminders } from '@/lib/marketing'
+import { cronOk } from '@/lib/cron'
 
 export const dynamic = 'force-dynamic'
 export const maxDuration = 60
 
-function cronOk(req: Request): boolean {
-  const secret = process.env.CRON_SECRET
-  const auth = req.headers.get('authorization') ?? ''
-  if (!secret || secret.length < 16) return false
-  const a = Buffer.from(auth)
-  const b = Buffer.from(`Bearer ${secret}`)
-  return a.length === b.length && timingSafeEqual(a, b)
-}
-
-/** Programador externo (Vercel Cron, Make o cron-job.org) con «Authorization: Bearer CRON_SECRET». */
+/** Tarea programada de Vercel (vercel.json → schedules) o programador externo, con «Authorization: Bearer CRON_SECRET». */
 export async function GET(req: Request) {
   if (!cronOk(req)) return NextResponse.json({ error: 'No autorizado.' }, { status: 401 })
   try {

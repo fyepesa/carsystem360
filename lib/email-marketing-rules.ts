@@ -171,7 +171,7 @@ export function renderPromoEmail(c: CorreoPromo): { asunto: string; texto: strin
 
 // ───────────── Métricas de un envío ─────────────
 
-export interface MetricasEnvio { destinatarios: number; entregados: number; errores: number; clicsUnicos: number; solicitudes: number; ventas: number; valorVentas: number; bajas: number }
+export interface MetricasEnvio { destinatarios: number; entregados: number; errores: number; clicsUnicos: number; solicitudes: number; ventas: number; valorVentas: number; bajas: number; rebotes?: number; quejas?: number }
 
 export function envioRates(m: MetricasEnvio): { entrega: number | null; ctr: number | null; conversion: number | null; bajas: number | null } {
   const pct = (a: number, b: number) => (b > 0 ? Math.round((a / b) * 1000) / 10 : null)

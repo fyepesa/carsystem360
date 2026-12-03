@@ -3,7 +3,8 @@
 import { createHmac, timingSafeEqual } from 'node:crypto'
 import { prisma } from '@/lib/db'
 import { getSetting } from '@/lib/settings'
-import { notifyMake } from '@/lib/notify'
+import { EMAIL_PROVIDERS, deliverEmail, internalRecipients } from '@/lib/email'
+import { avisoInternoEmail, recordatorioEmail } from '@/lib/email-templates'
 import { formatCOP } from '@/lib/format'
 import { WON } from '@/lib/kpi-rules'
 import { consentOf } from '@/lib/email-marketing-rules'
@@ -130,7 +131,7 @@ export async function loadCampaigns(): Promise<{ metrics: CampaignMetrics[]; umb
 }
 
 /**
- * Avisa a Make (evento marketing.roas_bajo) por cada campaña con inversión cuyo ROAS está bajo el umbral.
+ * Avisa al equipo de marketing por correo (evento marketing.roas_bajo) por cada campaña con inversión cuyo ROAS está bajo el umbral.
  * Máximo un aviso por campaña cada 24 h, salvo que se fuerce desde el botón.
  */
 export async function checkRoasAlerts(force = false): Promise<{ enviadas: string[]; omitidas: string[] }> {
@@ -138,16 +139,25 @@ export async function checkRoasAlerts(force = false): Promise<{ enviadas: string
   const enviadas: string[] = []
   const omitidas: string[] = []
   const since = new Date(Date.now() - 24 * 3_600_000)
+  let equipo: string[] | undefined
   for (const c of metrics.filter((m) => m.bajoUmbral)) {
     if (!force) {
-      const recent = await prisma.integrationEvent.findFirst({ where: { provider: 'make', eventType: 'marketing.roas_bajo', reference: c.code, createdAt: { gte: since } }, select: { id: true } })
+      const recent = await prisma.integrationEvent.findFirst({ where: { provider: { in: EMAIL_PROVIDERS }, eventType: 'marketing.roas_bajo', reference: c.code, createdAt: { gte: since } }, select: { id: true } })
       if (recent) { omitidas.push(c.code); continue }
     }
-    await notifyMake('marketing.roas_bajo', c.code, {
-      campana: c.code, nombre: c.name, canal: c.channel, roas: c.roas, umbral, inversion: c.investment, ventas: c.salesValue,
-      costoPorVenta: c.costPerSale, destinatario: 'marketing',
-      mensaje: `La campaña ${c.code} (${c.name}) tiene ROAS ${c.roas}× y el umbral es ${umbral}×. Inversión ${formatCOP(c.investment)}, ventas ${formatCOP(c.salesValue)}.`,
-    })
+    const mensaje = `La campaña ${c.code} (${c.name}) tiene ROAS ${c.roas}× y el umbral es ${umbral}×. Inversión ${formatCOP(c.investment)}, ventas ${formatCOP(c.salesValue)}.`
+    equipo ??= await internalRecipients('marketing')
+    await deliverEmail('marketing.roas_bajo', c.code,
+      equipo.length ? avisoInternoEmail({
+        para: equipo, asunto: `Alerta de ROAS: ${c.code} está bajo el umbral`,
+        mensaje: `${mensaje}\n\nRevise la inversión o el mensaje de la campaña en Marketing y campañas.`,
+        enlace: `${appUrl()}/admin/marketing`, boton: 'Ver campañas y ROAS',
+      }) : null,
+      {
+        campana: c.code, nombre: c.name, canal: c.channel, roas: c.roas, umbral, inversion: c.investment, ventas: c.salesValue,
+        costoPorVenta: c.costPerSale, destinatario: 'marketing', mensaje,
+      },
+    )
     enviadas.push(c.code)
   }
   return { enviadas, omitidas }
@@ -219,11 +229,14 @@ export async function processReminders(now = new Date()): Promise<ReminderRun> {
       },
       select: { id: true },
     })
+    const asunto = `Su cotización ${q.number} sigue disponible`
+    const enlaceBaja = unsubscribeLink(q.customer.id)
     const estado = q.customer.email
-      ? await notifyMake('recordatorio.cotizacion', q.number, {
-          cotizacion: q.number, para: q.customer.email, cliente: q.customer.name, numero: due.numero, version,
-          asunto: `Su cotización ${q.number} sigue disponible`, mensaje, enlaceBaja: unsubscribeLink(q.customer.id),
-        })
+      ? await deliverEmail('recordatorio.cotizacion', q.number,
+          recordatorioEmail({ para: q.customer.email, asunto, mensaje, enlaceBaja, enlace: `${appUrl()}/catalogo`, cliente: q.customer.id }),
+          { cotizacion: q.number, para: q.customer.email, cliente: q.customer.name, numero: due.numero, version, asunto, mensaje, enlaceBaja },
+          `recordatorio-${q.number}-${due.numero}`,
+        )
       : 'SIN_CORREO'
     if (q.status === 'ENVIADA') {
       await prisma.quotation.update({ where: { id: q.id }, data: { status: 'EN_SEGUIMIENTO', history: { create: { fromStatus: 'ENVIADA', toStatus: 'EN_SEGUIMIENTO', note: `Recordatorio automático ${due.numero}/2 (versión ${version})`, userName: 'Sistema (seguimiento)' } } } })

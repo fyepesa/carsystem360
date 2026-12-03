@@ -1,0 +1,17 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "schedules": {
+    "recordatorios-cotizacion": {
+      "schedule": "0 7-20 * * *",
+      "timezone": "America/Bogota",
+      "path": "/api/marketing/recordatorios",
+      "requestMethod": "GET"
+    },
+    "alertas-roas": {
+      "schedule": "0 8 * * *",
+      "timezone": "America/Bogota",
+      "path": "/api/marketing/alertas",
+      "requestMethod": "GET"
+    }
+  }
+}
