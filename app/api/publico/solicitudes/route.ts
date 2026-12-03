@@ -12,17 +12,32 @@ import { SOLICITUD_CHANNELS } from '@/lib/catalogs'
 import { analyzeInteraction } from '@/lib/ai-inbox'
 import { launchOffer, processReminders, segmentDiscounts } from '@/lib/marketing'
 import { autoDiscount, offerActive } from '@/lib/marketing-rules'
+import { MAX_CANTIDAD, MAX_LINEAS, detailHtml, detailText, linesSummary, mergeLines, splitByStock, type QuotedLine } from '@/lib/request-rules'
 
 export const dynamic = 'force-dynamic'
 
-const schema = z.object({
+const skuSchema = z.string({ error: 'Seleccione la referencia.' }).trim().toUpperCase().regex(/^[A-Z]{2}-\d{3}$/, { message: 'Referencia inválida.' })
+const qtySchema = z.coerce.number({ error: 'Cantidad inválida.' }).int({ message: 'La cantidad debe ser entera.' }).min(1, { message: 'La cantidad mínima es 1.' }).max(MAX_CANTIDAD, { message: `Para más de ${MAX_CANTIDAD} unidades contacte a un asesor.` })
+
+/** Un solo producto (sku + cantidad, formato anterior) se convierte en items. */
+function toItems(raw: unknown): unknown {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return raw
+  const r = raw as Record<string, unknown>
+  if (r.items === undefined && r.sku !== undefined) return { ...r, items: [{ sku: r.sku, cantidad: r.cantidad ?? 1 }] }
+  return r
+}
+
+const schema = z.preprocess(toItems, z.object({
   nombre: reqText('El nombre', 120, 3),
   telefono: z.string({ error: 'El teléfono es obligatorio.' }).trim().regex(/^[0-9 +()-]{7,20}$/, { message: 'Teléfono inválido (7 a 20 dígitos).' }),
   correo: z.string({ error: 'El correo es obligatorio.' }).trim().toLowerCase().email({ message: 'Correo electrónico inválido.' }).max(120),
   tipoCliente: z.enum(['TALLER', 'PARTICULAR'], { error: 'Seleccione el tipo de cliente.' }),
   canal: z.enum(SOLICITUD_CHANNELS, { error: 'Seleccione el canal.' }),
-  sku: z.string({ error: 'Seleccione la referencia.' }).trim().toUpperCase().regex(/^[A-Z]{2}-\d{3}$/, { message: 'Referencia inválida.' }),
-  cantidad: z.coerce.number({ error: 'Cantidad inválida.' }).int({ message: 'La cantidad debe ser entera.' }).min(1, { message: 'La cantidad mínima es 1.' }).max(50, { message: 'Para más de 50 unidades contacte a un asesor.' }),
+  // Varios productos en una sola solicitud. Por compatibilidad también se acepta sku + cantidad (un solo producto).
+  items: z.array(z.object({
+    sku: skuSchema,
+    cantidad: qtySchema,
+  }), { error: 'Agregue al menos un producto.' }).min(1, { message: 'Agregue al menos un producto.' }).max(MAX_LINEAS, { message: `Máximo ${MAX_LINEAS} productos por solicitud.` }),
   vehiculo: optText(120),
   mensaje: optText(500),
   campana: z.string().trim().toUpperCase().regex(/^[A-Z0-9-]{3,20}$/, { message: 'Código de campaña inválido.' }).optional().or(z.literal('').transform(() => undefined)),
@@ -31,17 +46,18 @@ const schema = z.object({
   autorizaSeguimiento: z.boolean().default(false),
   // Campo trampa para bots: debe llegar vacío.
   sitio: z.string().max(0, { message: 'Solicitud inválida.' }).optional(),
-})
+}))
 
 const norm = (s: string) => s.toUpperCase().replace(/[^A-Z0-9]/g, '')
 
 class FlowError extends Error {}
 
 /**
- * Solicitud pública de cotización (sin sesión).
- * - Con existencias: la API calcula precio (catálogo) y vigencia, registra la hora, crea la cotización ENVIADA
- *   y avisa a Make para que envíe el correo en segundos.
- * - Sin existencias: queda ABIERTA en la bandeja del asesor.
+ * Solicitud pública de cotización (sin sesión), con uno o varios productos.
+ * - Líneas con existencias: la API calcula precio (catálogo) y vigencia, registra la hora, crea UNA cotización
+ *   ENVIADA con todas esas líneas y avisa a Make para que envíe el correo en segundos.
+ * - Líneas sin existencias suficientes: quedan juntas en UNA solicitud ABIERTA en la bandeja del asesor.
+ * - Si hay de ambas, se hacen las dos cosas (modo MIXTA).
  */
 export async function POST(req: Request) {
   const receivedAt = new Date()
@@ -52,13 +68,17 @@ export async function POST(req: Request) {
   const body = await parseBody(req, schema)
   if (!body.ok) return body.response
   const d = body.data
+  const lines = mergeLines(d.items)
+  if (lines.some((l) => l.cantidad > MAX_CANTIDAD)) return badRequest(`Para más de ${MAX_CANTIDAD} unidades de una referencia contacte a un asesor.`)
 
   try {
-    const product = await prisma.product.findFirst({
-      where: { sku: d.sku, deletedAt: null, active: true, published: true },
+    const products = await prisma.product.findMany({
+      where: { sku: { in: lines.map((l) => l.sku) }, deletedAt: null, active: true, published: true },
       select: { id: true, sku: true, name: true, stockOnHand: true, stockReserved: true, price: true, cost: true },
     })
-    if (!product) return badRequest('La referencia no está disponible en el catálogo.', 404)
+    const bySku = new Map(products.map((p) => [p.sku, p]))
+    const missing = lines.filter((l) => !bySku.has(l.sku)).map((l) => l.sku)
+    if (missing.length) return badRequest(`${missing.length === 1 ? 'La referencia' : 'Las referencias'} ${missing.join(', ')} no ${missing.length === 1 ? 'está disponible' : 'están disponibles'} en el catálogo.`, 404)
 
     // Código de campaña del enlace (?c=WA-CMP01): se asocia si coincide con una campaña registrada.
     let campaign: { id: string; code: string } | null = null
@@ -71,9 +91,10 @@ export async function POST(req: Request) {
 
     const [validDays, minMargin, segments, offer] = await Promise.all([quoteValidityDays(), minMarginPct(), segmentDiscounts(), launchOffer()])
     const activeOffer = offerActive(offer, receivedAt) ? offer : null
-    const available = product.stockOnHand - product.stockReserved
-    const auto = available >= d.cantidad
+    const stock = new Map(products.map((p) => [p.sku, p.stockOnHand - p.stockReserved]))
+    const split = splitByStock(lines, stock)
     const consent = d.autorizaSeguimiento ? 'Seguimiento comercial: autorizado' : 'Seguimiento comercial: no autorizado'
+    const allSkus = lines.map((l) => l.sku).join(', ')
 
     const result = await withCodeRetry(() =>
       prisma.$transaction(async (tx) => {
@@ -98,126 +119,176 @@ export async function POST(req: Request) {
         }
 
         const interCodes = await tx.interaction.findMany({ select: { code: true } })
-        const interactionCode = nextCode(interCodes.map((c) => c.code), 'I', 4)
+        const usedCodes = interCodes.map((c) => c.code)
+        const takeCode = () => { const c = nextCode(usedCodes, 'I', 4); usedCodes.push(c); return c }
 
-        if (!auto) {
-          const interaction = await tx.interaction.create({
+        // ── Líneas sin existencias: una solicitud abierta para el asesor ──
+        let advisor: { id: string; code: string } | null = null
+        if (split.asesor.length) {
+          const first = bySku.get(split.asesor[0].sku)!
+          advisor = await tx.interaction.create({
             data: {
-              code: interactionCode, occurredAt: receivedAt, channel: d.canal, customerId: customer.id,
+              code: takeCode(), occurredAt: receivedAt, channel: d.canal, customerId: customer.id,
               contactOrigin: campaign ? 'Campaña' : 'Formulario web', campaignId: campaign?.id ?? null,
-              reason: 'Solicitud de cotización', productId: product.id, status: 'ABIERTA',
+              reason: 'Solicitud de cotización', productId: first.id, status: 'ABIERTA',
               result: 'Sin existencias suficientes: pendiente de asesor',
-              notes: [`${d.cantidad} × ${product.sku}`, d.vehiculo && `Vehículo: ${d.vehiculo}`, d.mensaje].filter(Boolean).join(' · '),
+              // Formato que lee la bandeja: "N × SKU + N × SKU · Vehículo: X · mensaje"
+              notes: [linesSummary(split.asesor), d.vehiculo && `Vehículo: ${d.vehiculo}`, d.mensaje].filter(Boolean).join(' · '),
               tags: d.campana ? `campana:${d.campana}` : null, sourceFile: 'publico',
             },
             select: { id: true, code: true },
           })
-          await tx.lead.create({
-            data: {
-              name: d.nombre, phone: d.telefono, email: d.correo, channel: d.canal, source: 'formulario_web',
-              utmCampaign: d.campana ?? null, campaignId: campaign?.id ?? null, message: d.mensaje ?? null,
-              vehicle: d.vehiculo ?? null, productSku: product.sku, status: 'NUEVO', customerId: customer.id,
-            },
-          })
-          if (campaign) await tx.campaignAttribution.create({ data: { campaignId: campaign.id, interactionId: interaction.id, customerId: customer.id, method: 'codigo_enlace' } })
+          if (campaign) await tx.campaignAttribution.create({ data: { campaignId: campaign.id, interactionId: advisor.id, customerId: customer.id, method: 'codigo_enlace' } })
+          const detalle = split.asesor.map((l) => `${l.cantidad} × ${l.sku} (disponible ${l.disponible})`).join(', ')
           for (const role of ['ASESOR', 'COORDINACION']) {
             await tx.notification.create({
-              data: { roleCode: role, type: 'SOLICITUD_SIN_EXISTENCIAS', title: `Solicitud ${interaction.code} sin existencias`, message: `${customer.name} pide ${d.cantidad} × ${product.sku}. Disponible: ${Math.max(0, available)}.`, link: '/admin/bandeja' },
+              data: { roleCode: role, type: 'SOLICITUD_SIN_EXISTENCIAS', title: `Solicitud ${advisor.code} sin existencias`, message: `${customer.name} pide ${detalle}.`, link: '/admin/bandeja' },
             })
           }
-          return { mode: 'ASESOR' as const, customer, interaction, quotation: null }
         }
 
-        // Precio del catálogo + regla del segmento + oferta vigente, sin bajar del margen mínimo.
-        const segmentPct = customer.type === 'TALLER' ? segments.TALLER : segments.PARTICULAR
-        const disc = autoDiscount({
-          listPrice: Number(product.price), cost: product.cost === null ? null : Number(product.cost), minMarginPct: minMargin,
-          segmentPct, offerPct: activeOffer?.descuentoPct ?? 0,
-        })
-        const computed = await computeLines(tx, [{ productId: product.id, quantity: d.cantidad, unitPrice: 0, discountPct: disc.pct }], {
-          mode: 'sale', withTax: true, allowDiscount: true, minMarginPct: minMargin,
-        })
-        if ('error' in computed) throw new FlowError(computed.error)
-        const line = computed.lines[0]
-        const sentAt = new Date()
-        const validUntil = validUntilFrom(sentAt, validDays)
-        const qCodes = await tx.quotation.findMany({ select: { number: true } })
-        const quotation = await tx.quotation.create({
-          data: {
-            number: nextCode(qCodes.map((c) => c.number), 'COT-', 4), date: receivedAt, customerId: customer.id,
-            channel: d.canal, status: 'ENVIADA', responseHours: responseHours(receivedAt, sentAt), validUntil,
-            vehicleText: d.vehiculo ?? null, requestText: d.mensaje ?? null,
-            subtotal: computed.subtotal, discount: computed.discount, tax: computed.tax, total: computed.total,
-            notes: ['Respuesta automática de la API (con existencias).', disc.pct > 0 && `Descuento ${disc.pct} %: segmento ${segmentPct} %${activeOffer ? ` + ${activeOffer.nombre} (${activeOffer.codigo}) ${activeOffer.descuentoPct} %` : ''}${disc.limitadoPorMargen ? ' (limitado por el margen mínimo)' : ''}.`].filter(Boolean).join(' '), sourceFile: 'auto', sentAt, respondedAt: sentAt,
-            items: { create: [{ productId: line.productId, description: line.description, quantity: line.quantity, unitPrice: line.unitPrice, discountPct: line.discountPct, lineTotal: line.lineTotal, compatibilityStatus: 'POR_CONFIRMAR', availableAtQuote: available }] },
-            history: { create: [{ toStatus: 'ENVIADA', note: 'Precio y vigencia calculados y enviados automáticamente', userName: 'API (automática)' }] },
-          },
-          select: { id: true, number: true, total: true, subtotal: true, tax: true, discount: true, validUntil: true },
-        })
-        const minutes = Math.round((sentAt.getTime() - receivedAt.getTime()) / 60_000)
-        const interaction = await tx.interaction.create({
-          data: {
-            code: interactionCode, occurredAt: receivedAt, channel: d.canal, customerId: customer.id,
-            contactOrigin: campaign ? 'Campaña' : 'Formulario web', campaignId: campaign?.id ?? null,
-            reason: 'Solicitud de cotización', quotationId: quotation.id, productId: product.id,
-            firstResponseMinutes: minutes, priceSentMinutes: minutes, status: 'CERRADA',
-            result: `Cotización ${quotation.number} enviada automáticamente`,
-            notes: [d.vehiculo && `Vehículo: ${d.vehiculo}`, d.mensaje].filter(Boolean).join(' · ') || null,
-            tags: d.campana ? `campana:${d.campana}` : null, sourceFile: 'publico',
-          },
-          select: { id: true, code: true },
-        })
+        // ── Líneas con existencias: una cotización automática con todas ──
+        let quotation: { id: string; number: string; total: unknown; subtotal: unknown; tax: unknown; discount: unknown; validUntil: Date | null } | null = null
+        let quoted: (QuotedLine & { limitado: boolean })[] = []
+        let segmentPct = 0
+        if (split.auto.length) {
+          // Precio del catálogo + regla del segmento + oferta vigente, sin bajar del margen mínimo (por línea).
+          segmentPct = customer.type === 'TALLER' ? segments.TALLER : segments.PARTICULAR
+          const discs = split.auto.map((l) => {
+            const p = bySku.get(l.sku)!
+            return autoDiscount({
+              listPrice: Number(p.price), cost: p.cost === null ? null : Number(p.cost), minMarginPct: minMargin,
+              segmentPct, offerPct: activeOffer?.descuentoPct ?? 0,
+            })
+          })
+          const computed = await computeLines(tx, split.auto.map((l, i) => ({ productId: bySku.get(l.sku)!.id, quantity: l.cantidad, unitPrice: 0, discountPct: discs[i].pct })), {
+            mode: 'sale', withTax: true, allowDiscount: true, minMarginPct: minMargin,
+          })
+          if ('error' in computed) throw new FlowError(computed.error)
+          quoted = computed.lines.map((c, i) => ({
+            sku: c.sku, producto: c.name, cantidad: c.quantity, precioUnitario: c.unitPrice, descuentoPct: c.discountPct, totalLinea: c.lineTotal, limitado: discs[i].limitadoPorMargen,
+          }))
+          const maxPct = Math.max(...discs.map((x) => x.pct))
+          const sentAt = new Date()
+          const validUntil = validUntilFrom(sentAt, validDays)
+          const qCodes = await tx.quotation.findMany({ select: { number: true } })
+          quotation = await tx.quotation.create({
+            data: {
+              number: nextCode(qCodes.map((c) => c.number), 'COT-', 4), date: receivedAt, customerId: customer.id,
+              channel: d.canal, status: 'ENVIADA', responseHours: responseHours(receivedAt, sentAt), validUntil,
+              vehicleText: d.vehiculo ?? null, requestText: d.mensaje ?? null,
+              subtotal: computed.subtotal, discount: computed.discount, tax: computed.tax, total: computed.total,
+              notes: [
+                `Respuesta automática de la API (con existencias, ${computed.lines.length} línea(s)).`,
+                maxPct > 0 && `Descuento: segmento ${segmentPct} %${activeOffer ? ` + ${activeOffer.nombre} (${activeOffer.codigo}) ${activeOffer.descuentoPct} %` : ''}${discs.some((x) => x.limitadoPorMargen) ? ' (limitado por el margen mínimo en ' + quoted.filter((q) => q.limitado).map((q) => q.sku).join(', ') + ')' : ''}.`,
+                advisor && `Las referencias sin existencias quedaron en la solicitud ${advisor.code} para un asesor.`,
+              ].filter(Boolean).join(' '),
+              sourceFile: 'auto', sentAt, respondedAt: sentAt,
+              items: {
+                create: computed.lines.map((line) => ({
+                  productId: line.productId, description: line.description, quantity: line.quantity, unitPrice: line.unitPrice, discountPct: line.discountPct,
+                  lineTotal: line.lineTotal, compatibilityStatus: 'POR_CONFIRMAR', availableAtQuote: stock.get(line.sku) ?? 0,
+                })),
+              },
+              history: { create: [{ toStatus: 'ENVIADA', note: 'Precio y vigencia calculados y enviados automáticamente', userName: 'API (automática)' }] },
+            },
+            select: { id: true, number: true, total: true, subtotal: true, tax: true, discount: true, validUntil: true },
+          })
+          const minutes = Math.round((sentAt.getTime() - receivedAt.getTime()) / 60_000)
+          const interaction = await tx.interaction.create({
+            data: {
+              code: takeCode(), occurredAt: receivedAt, channel: d.canal, customerId: customer.id,
+              contactOrigin: campaign ? 'Campaña' : 'Formulario web', campaignId: campaign?.id ?? null,
+              reason: 'Solicitud de cotización', quotationId: quotation.id, productId: computed.lines[0].productId,
+              firstResponseMinutes: minutes, priceSentMinutes: minutes, status: 'CERRADA',
+              result: `Cotización ${quotation.number} enviada automáticamente`,
+              notes: [linesSummary(split.auto), d.vehiculo && `Vehículo: ${d.vehiculo}`, d.mensaje].filter(Boolean).join(' · ') || null,
+              tags: d.campana ? `campana:${d.campana}` : null, sourceFile: 'publico',
+            },
+            select: { id: true },
+          })
+          if (campaign) await tx.campaignAttribution.create({ data: { campaignId: campaign.id, interactionId: interaction.id, quotationId: quotation.id, customerId: customer.id, method: 'codigo_enlace' } })
+        }
+
         await tx.lead.create({
           data: {
             name: d.nombre, phone: d.telefono, email: d.correo, channel: d.canal, source: 'formulario_web',
             utmCampaign: d.campana ?? null, campaignId: campaign?.id ?? null, message: d.mensaje ?? null,
-            vehicle: d.vehiculo ?? null, productSku: product.sku, status: 'CONTACTADO', customerId: customer.id, quotationId: quotation.id,
+            vehicle: d.vehiculo ?? null, productSku: allSkus, status: quotation ? 'CONTACTADO' : 'NUEVO', customerId: customer.id, quotationId: quotation?.id ?? null,
           },
         })
-        if (campaign) await tx.campaignAttribution.create({ data: { campaignId: campaign.id, interactionId: interaction.id, quotationId: quotation.id, customerId: customer.id, method: 'codigo_enlace' } })
-        return { mode: 'AUTOMATICA' as const, customer, interaction, quotation, line, disc }
+        return { customer, advisor, quotation, quoted, segmentPct }
       }),
     )
 
-    if (result.mode === 'ASESOR') {
-      await notifyMake('solicitud.sin_existencias', result.interaction.code, {
-        solicitud: result.interaction.code, cliente: result.customer.name, sku: product.sku, producto: product.name, cantidad: d.cantidad,
+    const { customer, advisor, quoted } = result
+    const modo = result.quotation && advisor ? 'MIXTA' : result.quotation ? 'AUTOMATICA' : 'ASESOR'
+
+    // ── Aviso a asesores (sin existencias) ──
+    let pendientes: { solicitud: string; lineas: { sku: string; producto: string; cantidad: number; disponible: number }[] } | null = null
+    if (advisor) {
+      const lineas = split.asesor.map((l) => ({ sku: l.sku, producto: bySku.get(l.sku)!.name, cantidad: l.cantidad, disponible: l.disponible }))
+      pendientes = { solicitud: advisor.code, lineas }
+      await notifyMake('solicitud.sin_existencias', advisor.code, {
+        solicitud: advisor.code, cliente: customer.name,
+        // Campos de un producto (compatibles con el escenario actual): con varios, se listan juntos.
+        sku: lineas.map((l) => l.sku).join(', '), producto: lineas.map((l) => l.producto).join(', '),
+        cantidad: lineas.reduce((s, l) => s + l.cantidad, 0),
+        lineas, detalleTexto: lineas.map((l) => `${l.cantidad} × ${l.sku} ${l.producto} (disponible ${l.disponible})`).join('\n'),
+        cotizacionAutomatica: result.quotation?.number ?? null,
         canal: d.canal, destinatario: 'asesores',
       })
       // Clasificación con IA después de responder al cliente (no retrasa la respuesta).
-      const interactionId = result.interaction.id
+      const interactionId = advisor.id
       after(async () => {
         try { await analyzeInteraction(interactionId) } catch (e) { console.error('No se pudo clasificar la solicitud', e) }
       })
-      await audit(null, 'SOLICITUD_PUBLICA_A_ASESOR', 'Interaction', result.interaction.id, { codigo: result.interaction.code, sku: product.sku, cantidad: d.cantidad, campana: d.campana ?? null, ip })
+      await audit(null, 'SOLICITUD_PUBLICA_A_ASESOR', 'Interaction', advisor.id, { codigo: advisor.code, lineas: split.asesor, campana: d.campana ?? null, ip })
+    }
+
+    if (!result.quotation) {
+      const detalle = split.asesor.map((l) => `${l.cantidad} × ${l.sku}`).join(', ')
       return NextResponse.json({
-        modo: 'ASESOR', solicitud: result.interaction.code,
-        mensaje: `Recibimos su solicitud ${result.interaction.code}. No tenemos ${d.cantidad} unidad(es) disponibles de ${product.sku} en este momento; un asesor le responderá por ${d.canal}.`,
+        modo, solicitud: advisor!.code, pendientes,
+        mensaje: `Recibimos su solicitud ${advisor!.code}. No tenemos existencias suficientes de ${detalle} en este momento; un asesor le responderá por ${d.canal}.`,
       }, { status: 201 })
     }
 
-    const q = result.quotation!
+    // ── Cotización automática ──
+    const q = result.quotation
+    const unaLinea = quoted.length === 1 ? quoted[0] : null
+    const maxPct = Math.max(...quoted.map((l) => l.descuentoPct))
+    const lineas: QuotedLine[] = quoted.map((l) => ({ sku: l.sku, producto: l.producto, cantidad: l.cantidad, precioUnitario: l.precioUnitario, descuentoPct: l.descuentoPct, totalLinea: l.totalLinea }))
     const correo = await notifyMake('cotizacion.automatica', q.number, {
-      cotizacion: q.number, para: d.correo, cliente: result.customer.name, canal: d.canal,
-      sku: product.sku, producto: product.name, cantidad: d.cantidad, precioUnitario: result.line.unitPrice,
-      descuentoPct: result.disc!.pct, oferta: activeOffer ? `${activeOffer.nombre} (${activeOffer.codigo})` : null, descuento: Number(q.discount),
+      cotizacion: q.number, para: d.correo, cliente: customer.name, canal: d.canal,
+      // Campos de un producto (compatibles con el correo actual). Con varios productos: sku y producto listan todos,
+      // cantidad suma las unidades y precioUnitario va vacío; use detalleTexto o detalleHtml en el correo.
+      sku: lineas.map((l) => l.sku).join(', '), producto: unaLinea ? unaLinea.producto : lineas.map((l) => `${l.producto} (${l.cantidad})`).join(', '),
+      cantidad: lineas.reduce((s, l) => s + l.cantidad, 0), precioUnitario: unaLinea ? unaLinea.precioUnitario : null,
+      lineas, numeroLineas: lineas.length, detalleTexto: detailText(lineas), detalleHtml: detailHtml(lineas),
+      descuentoPct: maxPct, oferta: activeOffer ? `${activeOffer.nombre} (${activeOffer.codigo})` : null, descuento: Number(q.discount),
       subtotal: Number(q.subtotal), iva: Number(q.tax), total: Number(q.total),
       vigenteHasta: q.validUntil?.toISOString().slice(0, 10), autorizaSeguimiento: d.autorizaSeguimiento,
+      pendientesAsesor: advisor ? { solicitud: advisor.code, detalle: split.asesor.map((l) => `${l.cantidad} × ${l.sku}`).join(', ') } : null,
     })
     // Seguimiento: aprovecha la petición para enviar los recordatorios que ya cumplieron el plazo.
     after(async () => {
       try { await processReminders() } catch (e) { console.error('No se pudieron procesar los recordatorios', e) }
     })
-    await audit(null, 'COTIZACION_AUTOMATICA', 'Quotation', q.id, { numero: q.number, sku: product.sku, cantidad: d.cantidad, total: Number(q.total), correo, campana: d.campana ?? null, ip })
+    await audit(null, 'COTIZACION_AUTOMATICA', 'Quotation', q.id, { numero: q.number, lineas: lineas.map((l) => ({ sku: l.sku, cantidad: l.cantidad })), total: Number(q.total), correo, campana: d.campana ?? null, ip })
+    const enviado = correo === 'ENVIADO'
     return NextResponse.json({
-      modo: 'AUTOMATICA', cotizacion: q.number,
-      producto: { sku: product.sku, nombre: product.name }, cantidad: d.cantidad,
-      precioUnitario: result.line.unitPrice, descuentoPct: result.disc!.pct, descuento: Number(q.discount),
+      modo, cotizacion: q.number,
+      lineas,
+      // Compatibilidad con el formato de un producto.
+      producto: { sku: lineas[0].sku, nombre: lineas[0].producto }, cantidad: lineas[0].cantidad, precioUnitario: lineas[0].precioUnitario,
+      descuentoPct: maxPct, descuento: Number(q.discount),
       oferta: activeOffer ? { codigo: activeOffer.codigo, nombre: activeOffer.nombre, descuentoPct: activeOffer.descuentoPct, hasta: activeOffer.hasta } : null,
       subtotal: Number(q.subtotal), iva: Number(q.tax), total: Number(q.total),
       vigenteHasta: q.validUntil, recibidaEn: receivedAt, respondidaEn: new Date(),
-      correo: correo === 'ENVIADO' ? 'enviado' : correo === 'NO_CONFIGURADO' ? 'no_configurado' : 'error',
-      mensaje: `Cotización ${q.number} lista. ${correo === 'ENVIADO' ? `Le enviamos el detalle a ${d.correo}.` : 'Guarde este número; un asesor le confirmará por su canal.'}`,
+      correo: enviado ? 'enviado' : correo === 'NO_CONFIGURADO' ? 'no_configurado' : 'error',
+      pendientes,
+      mensaje: `Cotización ${q.number} lista. ${enviado ? `Le enviamos el detalle a ${d.correo}.` : 'Guarde este número; un asesor le confirmará por su canal.'}${advisor ? ` Las referencias sin existencias quedaron en la solicitud ${advisor.code}; un asesor le responderá por ${d.canal}.` : ''}`,
     }, { status: 201 })
   } catch (e) {
     if (e instanceof FlowError) return badRequest(e.message, 409)
