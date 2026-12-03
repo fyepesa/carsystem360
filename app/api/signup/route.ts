@@ -3,6 +3,7 @@ import bcrypt from 'bcryptjs';
 import { z } from 'zod';
 import { prisma } from '@/lib/db';
 import { rateLimit, clientIp } from '@/lib/rate-limit';
+import { withConsent } from '@/lib/email-marketing-rules';
 
 export const dynamic = 'force-dynamic';
 
@@ -16,6 +17,7 @@ const schema = z.object({
   phone: z.string().trim().max(30).optional(),
   city: z.string().trim().max(60).optional(),
   dataConsent: z.boolean().optional(),
+  promoConsent: z.boolean().optional(),
 });
 
 /** Autorregistro exclusivo para clientes. Los usuarios internos los crea un administrador. */
@@ -32,7 +34,7 @@ export async function POST(req: Request) {
   if (!parsed.success) {
     return NextResponse.json({ error: parsed.error.issues?.[0]?.message ?? 'Datos inválidos.' }, { status: 400 });
   }
-  const { name, email, password, phone, city, dataConsent } = parsed.data;
+  const { name, email, password, phone, city, dataConsent, promoConsent } = parsed.data;
   const exists = await prisma.user.findUnique({ where: { email }, select: { id: true } });
   if (exists) return NextResponse.json({ error: 'Ya existe una cuenta con este correo.' }, { status: 409 });
 
@@ -45,6 +47,7 @@ export async function POST(req: Request) {
           code, name, type: 'PARTICULAR', email, phone: phone || null, city: city || null, contactName: name,
           preferredChannel: 'Portal web', acquisitionChannel: 'Autorregistro portal',
           dataConsent: dataConsent ? 'Sí' : 'No registrado', registeredAt: new Date(), sourceFile: 'portal',
+          commPreferences: promoConsent && dataConsent ? withConsent(null, 'promociones', 'autorizado', `autorregistro portal ${new Date().toISOString().slice(0, 10)}`) : null,
         },
       });
       const u = await tx.user.create({ data: { name, email, password: hash, phone: phone || null, roleCode: 'CLIENTE', customerId: customer.id } });

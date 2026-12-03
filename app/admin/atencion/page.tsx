@@ -1,4 +1,5 @@
 import type { Metadata } from 'next'
+import Link from 'next/link'
 import type { Prisma } from '@prisma/client'
 import { requireStaff } from '@/lib/authz'
 import { prisma } from '@/lib/db'
@@ -8,13 +9,24 @@ import { CONTACT_ORIGINS, INTERACTION_CHANNELS, INTERACTION_REASONS, INTERACTION
 import { customerOptions, isAdvisorScoped } from '@/lib/scope'
 import { ActionDialog } from '@/components/admin/action-dialog'
 import { DataTable, LoadError, ModuleHeader, Pill, RoleActions } from '@/components/admin/module-ui'
+import { InboxTab, inboxWhere } from '@/components/admin/atencion/inbox-tab'
 
 export const dynamic = 'force-dynamic'
 export const metadata: Metadata = { title: 'Atención y Comunicaciones' }
 
-export default async function AtencionPage() {
+const TABS = [
+  { id: 'interacciones', label: 'Interacciones' },
+  { id: 'bandeja', label: 'Bandeja del asesor' },
+] as const
+type TabId = (typeof TABS)[number]['id']
+
+export default async function AtencionPage({ searchParams }: { searchParams: Promise<{ vista?: string }> }) {
   const user = await requireStaff('comms.view', '/admin/atencion')
   const canManage = hasPermission(user.role, 'comms.manage')
+  const { vista } = await searchParams
+  const tab: TabId = vista === 'bandeja' ? 'bandeja' : 'interacciones'
+  // Número de solicitudes pendientes en la bandeja, visible en la pestaña aunque se esté en la otra vista.
+  const pendientes = await prisma.interaction.count({ where: inboxWhere(user) }).catch(() => null)
   const scoped = isAdvisorScoped(user)
   const code = user.employeeCode ?? '__sin_codigo__'
   const where: Prisma.InteractionWhereInput = scoped ? { OR: [{ advisorCode: code }, { advisorCode: null, status: 'ABIERTA' }] } : {}
@@ -34,7 +46,7 @@ export default async function AtencionPage() {
       },
     })
   }
-  try {
+  if (tab === 'interacciones') try {
     ;[rows, customers, openCount] = await Promise.all([
       load(),
       canManage ? customerOptions(user) : Promise.resolve([]),
@@ -50,9 +62,9 @@ export default async function AtencionPage() {
       <ModuleHeader
         icon="MessageSquare"
         title="Atención y Comunicaciones"
-        description={scoped ? 'Sus interacciones y las solicitudes abiertas sin asesor asignado (por ejemplo, las del portal).' : 'Interacciones con clientes y contactos por todos los canales.'}
+        description={scoped ? 'Sus interacciones, las solicitudes abiertas sin asesor asignado y su bandeja de solicitudes sin existencias.' : 'Interacciones con clientes por todos los canales y bandeja del asesor para las solicitudes sin existencias.'}
         actions={
-          canManage ? (
+          canManage && tab === 'interacciones' ? (
             <ActionDialog
               label="Registrar interacción"
               title="Registrar interacción"
@@ -73,13 +85,37 @@ export default async function AtencionPage() {
           ) : undefined
         }
       />
+      <nav aria-label="Vistas de Atención" className="flex flex-wrap gap-2">
+        {TABS.map((t) => (
+          <Link
+            key={t.id}
+            href={t.id === 'interacciones' ? '/admin/atencion' : `/admin/atencion?vista=${t.id}`}
+            aria-current={tab === t.id ? 'page' : undefined}
+            className={`inline-flex items-center gap-2 rounded-full border px-4 py-1.5 text-sm font-medium transition ${tab === t.id ? 'border-transparent bg-primary text-primary-foreground' : 'bg-background hover:bg-muted'}`}
+          >
+            {t.label}
+            {t.id === 'bandeja' && pendientes ? (
+              <span className={`rounded-full px-2 text-xs font-semibold ${tab === t.id ? 'bg-primary-foreground/20' : 'bg-orange-100 text-orange-700 dark:bg-orange-950 dark:text-orange-300'}`}>{pendientes}</span>
+            ) : null}
+          </Link>
+        ))}
+      </nav>
       <RoleActions
-        items={[
-          { label: 'Consultar interacciones', allowed: true },
-          { label: 'Registrar y cerrar interacciones', allowed: canManage },
-        ]}
+        items={
+          tab === 'bandeja'
+            ? [
+                { label: 'Ver solicitudes abiertas', allowed: true },
+                { label: 'Analizar con IA, editar y enviar respuestas', allowed: canManage },
+              ]
+            : [
+                { label: 'Consultar interacciones', allowed: true },
+                { label: 'Registrar y cerrar interacciones', allowed: canManage },
+              ]
+        }
       />
-      {failed ? (
+      {tab === 'bandeja' ? (
+        <InboxTab user={user} canManage={canManage} />
+      ) : failed ? (
         <LoadError what="las interacciones" />
       ) : (
         <DataTable

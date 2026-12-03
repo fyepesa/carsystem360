@@ -17,6 +17,7 @@ export const SETTING_RULES: Record<string, Rule> = {
   'seguimiento.plazo_min': { label: 'Plazo entre recordatorios (minutos)', check: intRange(1, 10080, 'minutos') },
   'seguimiento.plantilla_A': { label: 'Recordatorio versión A', check: (v) => (v.trim().length >= 20 && v.length <= 500 ? null : 'Entre 20 y 500 caracteres.') },
   'seguimiento.plantilla_B': { label: 'Recordatorio versión B', check: (v) => (v.trim().length >= 20 && v.length <= 500 ? null : 'Entre 20 y 500 caracteres.') },
+  'email.limite_diario': { label: 'Límite diario de correos de e-mail marketing', check: intRange(1, 2000, 'correos') },
   moneda: { label: 'Moneda', check: (v) => (/^[A-Z]{3}$/.test(v) ? null : 'Use el código ISO de 3 letras, p. ej. COP.') },
 }
 

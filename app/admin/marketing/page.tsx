@@ -10,6 +10,7 @@ import { RfmTab } from '@/components/admin/marketing/rfm-tab'
 import { OffersTab } from '@/components/admin/marketing/offers-tab'
 import { RemindersTab } from '@/components/admin/marketing/reminders-tab'
 import { ContentTab } from '@/components/admin/marketing/content-tab'
+import { EmailTab } from '@/components/admin/marketing/email-tab'
 
 export const dynamic = 'force-dynamic'
 export const maxDuration = 60
@@ -20,6 +21,7 @@ const TABS = [
   { id: 'rfm', label: 'Cartera RFM' },
   { id: 'ofertas', label: 'Precios y oferta' },
   { id: 'recordatorios', label: 'Recordatorios A/B' },
+  { id: 'email', label: 'E-mail marketing' },
   { id: 'contenidos', label: 'Contenidos e IA' },
 ] as const
 type TabId = (typeof TABS)[number]['id']
@@ -38,7 +40,7 @@ export default async function MarketingPage({ searchParams }: { searchParams: Pr
       <ModuleHeader
         icon="Megaphone"
         title="Marketing y Campañas"
-        description="Campañas con su retorno, cartera de clientes, precios por segmento, recordatorios de seguimiento y contenidos de la IA."
+        description="Campañas con su retorno, cartera de clientes, precios por segmento, recordatorios de seguimiento, e-mail marketing y contenidos de la IA."
         actions={
           canManage && tab === 'campanas' ? (
             <ActionDialog
@@ -80,6 +82,7 @@ export default async function MarketingPage({ searchParams }: { searchParams: Pr
         items={[
           { label: 'Consultar campañas', allowed: true },
           { label: 'Registrar campañas, umbral y recordatorios', allowed: canManage },
+          { label: 'Enviar e-mail marketing y registrar autorizaciones', allowed: canManage },
           { label: 'Cambiar descuentos y oferta', allowed: canPromo },
           { label: 'Ver cartera RFM', allowed: canRfm },
         ]}
@@ -89,6 +92,7 @@ export default async function MarketingPage({ searchParams }: { searchParams: Pr
       {tab === 'rfm' && canRfm && <RfmTab />}
       {tab === 'ofertas' && <OffersTab canEdit={canPromo} />}
       {tab === 'recordatorios' && <RemindersTab canManage={canManage} />}
+      {tab === 'email' && <EmailTab canManage={canManage} canRfm={canRfm} userEmail={user.email} />}
       {tab === 'contenidos' && <ContentTab canManage={canManage} />}
     </div>
   )

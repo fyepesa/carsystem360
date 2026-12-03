@@ -12,6 +12,7 @@ import { SOLICITUD_CHANNELS } from '@/lib/catalogs'
 import { analyzeInteraction } from '@/lib/ai-inbox'
 import { launchOffer, processReminders, segmentDiscounts } from '@/lib/marketing'
 import { autoDiscount, offerActive } from '@/lib/marketing-rules'
+import { withConsent } from '@/lib/email-marketing-rules'
 import { MAX_CANTIDAD, MAX_LINEAS, detailHtml, detailText, linesSummary, mergeLines, splitByStock, type QuotedLine } from '@/lib/request-rules'
 
 export const dynamic = 'force-dynamic'
@@ -44,6 +45,8 @@ const schema = z.preprocess(toItems, z.object({
   // Ley 1581 de 2012: autorización de tratamiento obligatoria y autorización de seguimiento comercial separada.
   autorizaDatos: z.literal(true, { error: 'Debe autorizar el tratamiento de sus datos personales (Ley 1581 de 2012).' }),
   autorizaSeguimiento: z.boolean().default(false),
+  // Finalidad aparte: recibir ofertas y promociones por correo (e-mail marketing).
+  autorizaPromociones: z.boolean().default(false),
   // Campo trampa para bots: debe llegar vacío.
   sitio: z.string().max(0, { message: 'Solicitud inválida.' }).optional(),
 }))
@@ -93,7 +96,13 @@ export async function POST(req: Request) {
     const activeOffer = offerActive(offer, receivedAt) ? offer : null
     const stock = new Map(products.map((p) => [p.sku, p.stockOnHand - p.stockReserved]))
     const split = splitByStock(lines, stock)
-    const consent = d.autorizaSeguimiento ? 'Seguimiento comercial: autorizado' : 'Seguimiento comercial: no autorizado'
+    const consentNote = `formulario web ${receivedAt.toISOString().slice(0, 10)}`
+    // Cada finalidad en su cláusula. Dejar la casilla de promociones sin marcar no retira una autorización previa.
+    const prefsFor = (prev: string | null) => {
+      let p = withConsent(prev, 'seguimiento', d.autorizaSeguimiento ? 'autorizado' : 'no autorizado')
+      if (d.autorizaPromociones) p = withConsent(p, 'promociones', 'autorizado', consentNote)
+      return p
+    }
     const allSkus = lines.map((l) => l.sku).join(', ')
 
     const result = await withCodeRetry(() =>
@@ -102,19 +111,19 @@ export async function POST(req: Request) {
         const phoneDigits = d.telefono.replace(/\D/g, '')
         let customer = await tx.customer.findFirst({
           where: { deletedAt: null, OR: [{ email: d.correo }, { phone: d.telefono }, { phone: phoneDigits }] },
-          select: { id: true, code: true, name: true, type: true },
+          select: { id: true, code: true, name: true, type: true, commPreferences: true },
         })
         if (customer) {
-          await tx.customer.update({ where: { id: customer.id }, data: { dataConsent: 'Sí', commPreferences: consent, preferredChannel: d.canal, email: d.correo } })
+          await tx.customer.update({ where: { id: customer.id }, data: { dataConsent: 'Sí', commPreferences: prefsFor(customer.commPreferences), preferredChannel: d.canal, email: d.correo } })
         } else {
           const codes = await tx.customer.findMany({ select: { code: true } })
           customer = await tx.customer.create({
             data: {
               code: nextCode(codes.map((c) => c.code), 'C', 3), name: d.nombre, type: d.tipoCliente, contactName: d.nombre,
               email: d.correo, phone: d.telefono, preferredChannel: d.canal, acquisitionChannel: campaign ? `Campaña ${campaign.code}` : 'Formulario web',
-              dataConsent: 'Sí', commPreferences: consent, registeredAt: receivedAt, sourceFile: 'publico',
+              dataConsent: 'Sí', commPreferences: prefsFor(null), registeredAt: receivedAt, sourceFile: 'publico',
             },
-            select: { id: true, code: true, name: true, type: true },
+            select: { id: true, code: true, name: true, type: true, commPreferences: true },
           })
         }
 
@@ -142,7 +151,7 @@ export async function POST(req: Request) {
           const detalle = split.asesor.map((l) => `${l.cantidad} × ${l.sku} (disponible ${l.disponible})`).join(', ')
           for (const role of ['ASESOR', 'COORDINACION']) {
             await tx.notification.create({
-              data: { roleCode: role, type: 'SOLICITUD_SIN_EXISTENCIAS', title: `Solicitud ${advisor.code} sin existencias`, message: `${customer.name} pide ${detalle}.`, link: '/admin/bandeja' },
+              data: { roleCode: role, type: 'SOLICITUD_SIN_EXISTENCIAS', title: `Solicitud ${advisor.code} sin existencias`, message: `${customer.name} pide ${detalle}.`, link: '/admin/atencion?vista=bandeja' },
             })
           }
         }

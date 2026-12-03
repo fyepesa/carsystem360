@@ -6,6 +6,7 @@ import { getSetting } from '@/lib/settings'
 import { notifyMake } from '@/lib/notify'
 import { formatCOP } from '@/lib/format'
 import { WON } from '@/lib/kpi-rules'
+import { consentOf } from '@/lib/email-marketing-rules'
 import {
   PLANTILLAS_DEFECTO, abVersion, campaignMetrics, fillTemplate, reminderDue, rfm,
   type CampaignMetrics, type Offer, type RfmRow,
@@ -52,12 +53,13 @@ export async function followUpConfig(): Promise<{ plazoMin: number; plantillas: 
 
 // ───────────── Autorización de seguimiento y baja ─────────────
 
+// Cada finalidad tiene su propia cláusula (ver lib/email-marketing-rules.ts): la baja de promociones
+// no retira la autorización de recordatorios, ni al revés.
 export function followUpAllowed(commPreferences: string | null): boolean {
-  const s = (commPreferences ?? '').toLowerCase()
-  return s.includes('seguimiento comercial: autorizado')
+  return consentOf(commPreferences, 'seguimiento') === 'autorizado'
 }
 export function unsubscribed(commPreferences: string | null): boolean {
-  return (commPreferences ?? '').toLowerCase().includes('retirado')
+  return consentOf(commPreferences, 'seguimiento') === 'retirado'
 }
 
 function secret(): string {
@@ -77,8 +79,8 @@ export function appUrl(): string {
   const u = process.env.NEXTAUTH_URL || (process.env.VERCEL_PROJECT_PRODUCTION_URL ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}` : 'http://localhost:3000')
   return u.replace(/\/$/, '')
 }
-export function unsubscribeLink(customerId: string): string {
-  return `${appUrl()}/baja?c=${encodeURIComponent(customerId)}&t=${unsubscribeToken(customerId)}`
+export function unsubscribeLink(customerId: string, tipo: 'seguimiento' | 'promociones' = 'seguimiento'): string {
+  return `${appUrl()}/baja?c=${encodeURIComponent(customerId)}&t=${unsubscribeToken(customerId)}${tipo === 'promociones' ? '&tipo=promociones' : ''}`
 }
 
 // ───────────── Campañas ─────────────

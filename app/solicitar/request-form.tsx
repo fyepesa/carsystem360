@@ -34,6 +34,7 @@ export function RequestForm() {
   })
   const [autorizaDatos, setAutorizaDatos] = useState(false)
   const [autorizaSeguimiento, setAutorizaSeguimiento] = useState(false)
+  const [autorizaPromociones, setAutorizaPromociones] = useState(false)
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
   const [result, setResult] = useState<AutoResp | AdvisorResp | null>(null)
@@ -71,7 +72,7 @@ export function RequestForm() {
       const res = await fetch('/api/publico/solicitudes', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ...v, items: cart.lines, autorizaDatos, autorizaSeguimiento }),
+        body: JSON.stringify({ ...v, items: cart.lines, autorizaDatos, autorizaSeguimiento, autorizaPromociones }),
       })
       const json = await res.json()
       if (!res.ok) throw new Error(json?.error ?? 'No se pudo enviar la solicitud.')
@@ -240,6 +241,10 @@ export function RequestForm() {
         <label className="flex items-start gap-2">
           <input type="checkbox" className="mt-1" checked={autorizaSeguimiento} onChange={(e) => setAutorizaSeguimiento(e.target.checked)} />
           <span>Autorizo que me contacten para hacer seguimiento a esta cotización (opcional, máximo dos mensajes; puedo darme de baja cuando quiera).</span>
+        </label>
+        <label className="flex items-start gap-2">
+          <input type="checkbox" className="mt-1" checked={autorizaPromociones} onChange={(e) => setAutorizaPromociones(e.target.checked)} />
+          <span>Quiero recibir ofertas y promociones de Carsystem Repuestos en mi correo (opcional; cada correo trae un enlace para darme de baja).</span>
         </label>
       </div>
 
