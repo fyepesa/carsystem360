@@ -123,6 +123,7 @@ export const PERMISSIONS = {
   'marketing.view': { module: 'Marketing y campañas', description: 'Ver campañas y publicaciones' },
   'marketing.manage': { module: 'Marketing y campañas', description: 'Gestionar campañas y publicaciones' },
   'marketing.rfm': { module: 'Marketing y campañas', description: 'Ver la cartera RFM de clientes (solo gerencia)' },
+  'pricing.promotions': { module: 'Marketing y campañas', description: 'Cambiar el descuento por segmento y la oferta de inauguración (gerencia y administración)' },
 
   'pqr.view': { module: 'PQR y garantías', description: 'Ver PQR y garantías' },
   'pqr.manage': { module: 'PQR y garantías', description: 'Registrar y gestionar PQR' },
@@ -163,7 +164,7 @@ export const ROLE_PERMISSIONS: Record<RoleCode, PermissionCode[]> = {
     'inventory.view', 'inventory.adjust_approve',
     'quotes.view', 'quotes.view_all', 'quotes.approve_discount',
     'orders.view', 'orders.view_all', 'orders.cancel',
-    'logistics.view', 'comms.view', 'marketing.view', 'marketing.rfm', 'pqr.view', 'purchasing.view',
+    'logistics.view', 'comms.view', 'marketing.view', 'marketing.rfm', 'pricing.promotions', 'pqr.view', 'purchasing.view',
     'bi.view', 'kpi.goals', 'ai.view', 'ai.use',
     'users.view', 'settings.view', 'audit.view',
   ],
@@ -245,9 +246,62 @@ export function isRoleCode(value?: string | null): value is RoleCode {
   return typeof value === 'string' && Object.prototype.hasOwnProperty.call(ROLES, value);
 }
 
-export function permissionsFor(role?: string | null): PermissionCode[] {
+// ───────────── Permisos editables por el administrador ─────────────
+// El administrador puede cambiar los permisos de los demás roles internos desde Usuarios y Roles.
+// Los cambios se guardan en el parámetro RBAC_SETTING_KEY (solo los roles modificados) y se aplican
+// en el servidor: lib/authz.ts los carga en cada petición antes de verificar cualquier permiso.
+// El rol Administrador y el rol Cliente no se editan: así nadie se queda sin acceso a esta pantalla
+// y el portal del cliente sigue aislado.
+export const RBAC_SETTING_KEY = 'rbac.permisos_por_rol';
+export const EDITABLE_ROLES: RoleCode[] = ROLE_CODES.filter((r: RoleCode) => r !== 'ADMIN' && r !== 'CLIENTE');
+/** Permisos que se pueden asignar a un rol interno (el portal del cliente queda fuera). */
+export const ASSIGNABLE_PERMISSIONS: PermissionCode[] = PERMISSION_CODES.filter((p: PermissionCode) => p !== 'portal.own');
+
+export type RoleOverrides = Partial<Record<RoleCode, PermissionCode[]>>;
+let roleOverrides: RoleOverrides = {};
+
+export function isEditableRole(role?: string | null): role is RoleCode {
+  return isRoleCode(role) && EDITABLE_ROLES.includes(role);
+}
+
+/** Valida la lista de permisos para un rol editable. Devuelve el mensaje de error o null. */
+export function validateRolePermissions(role: string, perms: unknown): string | null {
+  if (!isEditableRole(role)) return 'Ese rol no se puede editar.';
+  if (!Array.isArray(perms)) return 'La lista de permisos no es válida.';
+  const bad = perms.filter((p) => typeof p !== 'string' || !(ASSIGNABLE_PERMISSIONS as string[]).includes(p));
+  if (bad.length) return `Permisos no reconocidos: ${bad.slice(0, 5).join(', ')}.`;
+  if (!perms.includes('dashboard.view')) return 'Todo rol interno debe conservar "Ver el dashboard" (es su página de inicio).';
+  return null;
+}
+
+/** Limpia lo leído de la base de datos: ignora roles no editables y permisos desconocidos. */
+export function sanitizeRoleOverrides(raw: unknown): RoleOverrides {
+  const out: RoleOverrides = {};
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out;
+  for (const [role, perms] of Object.entries(raw as Record<string, unknown>)) {
+    if (validateRolePermissions(role, perms)) continue;
+    out[role as RoleCode] = ASSIGNABLE_PERMISSIONS.filter((p) => (perms as string[]).includes(p));
+  }
+  return out;
+}
+
+/** Reemplaza los permisos personalizados vigentes (lo llama lib/authz.ts al validar la sesión). */
+export function applyRoleOverrides(o: RoleOverrides): void {
+  roleOverrides = o;
+}
+
+export function defaultPermissionsFor(role?: string | null): PermissionCode[] {
   if (!isRoleCode(role)) return [];
   return ROLE_PERMISSIONS?.[role] ?? [];
+}
+
+export function isCustomized(role: RoleCode): boolean {
+  return Boolean(roleOverrides[role]);
+}
+
+export function permissionsFor(role?: string | null): PermissionCode[] {
+  if (!isRoleCode(role)) return [];
+  return roleOverrides[role] ?? defaultPermissionsFor(role);
 }
 
 export function hasPermission(role: string | null | undefined, permission: PermissionCode): boolean {

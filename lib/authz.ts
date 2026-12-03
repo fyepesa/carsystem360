@@ -4,7 +4,7 @@ import { redirect } from 'next/navigation';
 import { NextResponse } from 'next/server';
 import { auth } from '@/auth';
 import { prisma } from '@/lib/db';
-import { hasPermission, isStaffRole, homeFor, type PermissionCode } from '@/lib/rbac';
+import { hasPermission, isStaffRole, homeFor, applyRoleOverrides, sanitizeRoleOverrides, RBAC_SETTING_KEY, type PermissionCode } from '@/lib/rbac';
 
 export interface CurrentUser {
   id: string;
@@ -17,15 +17,32 @@ export interface CurrentUser {
 
 type UserState = { status: 'anon' } | { status: 'inactive' } | { status: 'ok'; user: CurrentUser };
 
+/**
+ * Carga los permisos por rol que el administrador personalizó (parámetro rbac.permisos_por_rol).
+ * Se ejecuta antes de cualquier verificación de permisos de la petición; si la lectura falla,
+ * se conservan los últimos permisos cargados.
+ */
+export async function loadRoleOverrides(): Promise<void> {
+  try {
+    const s = await prisma.systemSetting.findUnique({ where: { key: RBAC_SETTING_KEY }, select: { value: true } });
+    applyRoleOverrides(s ? sanitizeRoleOverrides(JSON.parse(s.value)) : {});
+  } catch (e) {
+    console.error('No se pudieron cargar los permisos por rol', e);
+  }
+}
+
 /** Lee la sesión JWT y revalida contra la base de datos (usuario activo y rol vigente). */
 export const getUserState = cache(async (): Promise<UserState> => {
   const session = await auth();
   const id = session?.user?.id;
   if (!id) return { status: 'anon' };
-  const u = await prisma.user.findUnique({
-    where: { id },
-    select: { id: true, name: true, email: true, roleCode: true, employeeCode: true, customerId: true, active: true, deletedAt: true },
-  });
+  const [u] = await Promise.all([
+    prisma.user.findUnique({
+      where: { id },
+      select: { id: true, name: true, email: true, roleCode: true, employeeCode: true, customerId: true, active: true, deletedAt: true },
+    }),
+    loadRoleOverrides(),
+  ]);
   if (!u) return { status: 'anon' };
   if (!u.active || u.deletedAt) return { status: 'inactive' };
   return {

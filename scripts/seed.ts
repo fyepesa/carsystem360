@@ -381,9 +381,9 @@ async function seedUsersAndSystem(customerId: Map<string, string>) {
   // 11) Usuarios: uno por rol (contraseña demo) + cuenta administradora configurable por variables de entorno
   const demo = process.env.DEMO_USERS_PASSWORD;
   if (!demo) throw new Error('Defina DEMO_USERS_PASSWORD antes de ejecutar el seed.');
-  const adminEmail = (process.env.ADMIN_EMAIL ?? 'admin@carsystem.com').toLowerCase();
+  const adminEmail = (process.env.ADMIN_EMAIL?.trim() || 'admin@carsystem.com').toLowerCase();
   const users: { email: string; name: string; role: RoleCode; password: string; employeeCode?: string; customerCode?: string; forcePassword?: boolean }[] = [
-    { email: adminEmail, name: 'Administrador del sistema', role: 'ADMIN', password: process.env.ADMIN_PASSWORD ?? demo },
+    { email: adminEmail, name: 'Administrador del sistema', role: 'ADMIN', password: process.env.ADMIN_PASSWORD?.trim() || demo },
     { email: 'gerencia@carsystem.com', name: 'Gerencia general', role: 'GERENCIA', password: demo },
     { email: 'coordinacion@carsystem.com', name: 'Coordinación comercial', role: 'COORDINACION', password: demo },
     { email: 'asesor@carsystem.com', name: 'Asesor comercial E04', role: 'ASESOR', password: demo, employeeCode: 'E04' },
@@ -441,7 +441,7 @@ async function seedUsersAndSystem(customerId: Map<string, string>) {
   for (const [key, value, description] of settings) await prisma.systemSetting.upsert({ where: { key }, update: {}, create: { key, value, description } });
 
   // 14) Registro de importación y auditoría
-  const adminId = userIds[(process.env.ADMIN_EMAIL ?? 'admin@carsystem.com').toLowerCase()] ?? null;
+  const adminId = userIds[(process.env.ADMIN_EMAIL?.trim() || 'admin@carsystem.com').toLowerCase()] ?? null;
   for (const s of stats) {
     const id = `seed-${slug(s.file)}-${slug(s.entity)}`;
     const inserted = s.after - s.before;

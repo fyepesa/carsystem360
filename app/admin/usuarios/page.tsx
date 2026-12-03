@@ -2,7 +2,8 @@ import type { Metadata } from 'next'
 import { KeyRound, ShieldCheck, Users } from 'lucide-react'
 import { requireStaff } from '@/lib/authz'
 import { prisma } from '@/lib/db'
-import { ROLES, ROLE_CODES, ROLE_PERMISSIONS, hasPermission, roleName, type RoleCode } from '@/lib/rbac'
+import { ASSIGNABLE_PERMISSIONS, EDITABLE_ROLES, PERMISSIONS, ROLES, ROLE_CODES, defaultPermissionsFor, hasPermission, isCustomized, permissionsFor, roleName, type RoleCode } from '@/lib/rbac'
+import { RolePermissionsEditor, type PermGroup } from '@/components/admin/role-permissions-editor'
 import { formatDateTime, initials } from '@/lib/format'
 import { ActionDialog } from '@/components/admin/action-dialog'
 
@@ -12,6 +13,15 @@ export const metadata: Metadata = { title: 'Usuarios y Roles' }
 export default async function UsuariosPage() {
   const me = await requireStaff('users.view', '/admin/usuarios')
   const canManage = hasPermission(me.role, 'users.manage')
+  // Solo el Administrador cambia permisos de roles (la API lo vuelve a exigir).
+  const canEditRoles = canManage && me.role === 'ADMIN'
+  const permGroups: PermGroup[] = []
+  for (const code of ASSIGNABLE_PERMISSIONS) {
+    const { module, description } = PERMISSIONS[code]
+    let g = permGroups.find((x) => x.module === module)
+    if (!g) permGroups.push((g = { module, items: [] }))
+    g.items.push({ code, description })
+  }
 
   let users: {
     id: string
@@ -200,13 +210,33 @@ export default async function UsuariosPage() {
               <p className="text-sm font-semibold">{ROLES[code].name}</p>
               <p className="mt-1 text-xs text-muted-foreground">{ROLES[code].description}</p>
               <p className="mt-3 text-xs">
-                <span className="font-semibold text-electric">{ROLE_PERMISSIONS[code]?.length ?? 0}</span> permisos ·{' '}
+                <span className="font-semibold text-electric">{permissionsFor(code).length}</span> permisos
+                {isCustomized(code) && <span className="text-amber-600"> (personalizado)</span>} ·{' '}
                 <span className="font-semibold">{byRole.get(code) ?? 0}</span> usuarios
               </p>
             </div>
           ))}
         </div>
       </section>
+
+      {canEditRoles && (
+        <section aria-labelledby="permisos">
+          <h2 id="permisos" className="mb-3 flex items-center gap-2 text-sm font-semibold text-muted-foreground">
+            <ShieldCheck className="h-4 w-4" /> Permisos por rol
+          </h2>
+          <RolePermissionsEditor
+            roles={EDITABLE_ROLES.map((code) => ({
+              code,
+              name: ROLES[code].name,
+              description: ROLES[code].description,
+              permisos: permissionsFor(code),
+              predeterminados: defaultPermissionsFor(code),
+              personalizado: isCustomized(code),
+            }))}
+            groups={permGroups}
+          />
+        </section>
+      )}
     </div>
   )
 }
