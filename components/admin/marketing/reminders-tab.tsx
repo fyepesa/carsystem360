@@ -40,7 +40,7 @@ export async function RemindersTab({ canManage }: { canManage: boolean }) {
           <li>Plazo: <strong>{plazoTexto(cfg.plazoMin)}</strong> después del envío de la cotización, y lo mismo entre el primero y el segundo. Para la prueba del jurado se puede bajar a 2 minutos.</li>
           <li>Cada mensaje trae un <strong>enlace de baja</strong>; al confirmarlo, el cliente queda sin autorización y no recibe más.</li>
           <li>La versión es fija por cotización (número par → A, impar → B) para comparar cuál convierte mejor.</li>
-          <li>Se envían por el escenario de Make (evento <code>recordatorio.cotizacion</code>) y quedan como tareas «Recordatorio n/2» con su versión.</li>
+          <li>Se envían por correo (Resend, o Make como respaldo; evento <code>recordatorio.cotizacion</code>) cada hora entre 7 a. m. y 8 p. m., al registrar una cotización y con el botón de abajo. Quedan como tareas «Recordatorio n/2» con su versión.</li>
         </ul>
         {canManage && (
           <div className="flex flex-wrap gap-2 pt-2">

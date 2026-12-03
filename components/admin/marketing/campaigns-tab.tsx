@@ -41,7 +41,7 @@ export async function CampaignsTab({ canManage }: { canManage: boolean }) {
     return <LoadError what="las campañas" />
   }
   const { metrics, umbral } = data
-  // Alerta automática a Make: al consultar el tablero se avisa (máximo una vez cada 24 h por campaña).
+  // Alerta automática por correo: al consultar el tablero se avisa (máximo una vez cada 24 h por campaña).
   if (metrics.some((m) => m.bajoUmbral)) {
     after(async () => {
       try { await checkRoasAlerts(false) } catch (e) { console.error('No se pudo revisar el ROAS', e) }
@@ -72,7 +72,7 @@ export async function CampaignsTab({ canManage }: { canManage: boolean }) {
           <ActionDialog
             label="Cambiar umbral de ROAS"
             title="Umbral de ROAS"
-            description="Si una campaña con inversión queda por debajo, se avisa al escenario de Make (evento marketing.roas_bajo), máximo una vez al día por campaña."
+            description="Si una campaña con inversión queda por debajo, se avisa por correo al equipo de marketing (evento marketing.roas_bajo), máximo una vez al día por campaña. Se revisa sola cada mañana y al abrir este tablero."
             endpoint="/api/marketing/configuracion"
             method="PATCH"
             variant="outline"
@@ -82,7 +82,7 @@ export async function CampaignsTab({ canManage }: { canManage: boolean }) {
           <ActionDialog
             label="Enviar alertas ahora"
             title="Enviar alertas de ROAS"
-            description={bajo.length ? `Se enviará a Make una alerta por: ${bajo.map((b) => b.code).join(', ')}.` : 'Ninguna campaña con inversión está bajo el umbral.'}
+            description={bajo.length ? `Se enviará una alerta al equipo de marketing por: ${bajo.map((b) => b.code).join(', ')}.` : 'Ninguna campaña con inversión está bajo el umbral.'}
             endpoint="/api/marketing/alertas"
             variant="outline"
             icon="send"

@@ -1,5 +1,6 @@
 // Parámetros del sistema (tabla SystemSetting): lectura con valor por defecto y validación por clave.
 import { prisma } from '@/lib/db'
+import { recipientsError } from '@/lib/email-templates'
 
 type Rule = { label: string; check: (v: string) => string | null }
 
@@ -18,6 +19,9 @@ export const SETTING_RULES: Record<string, Rule> = {
   'seguimiento.plantilla_A': { label: 'Recordatorio versión A', check: (v) => (v.trim().length >= 20 && v.length <= 500 ? null : 'Entre 20 y 500 caracteres.') },
   'seguimiento.plantilla_B': { label: 'Recordatorio versión B', check: (v) => (v.trim().length >= 20 && v.length <= 500 ? null : 'Entre 20 y 500 caracteres.') },
   'email.limite_diario': { label: 'Límite diario de correos de e-mail marketing', check: intRange(1, 2000, 'correos') },
+  'email.reserva_transaccional': { label: 'Correos diarios reservados para cotizaciones y respuestas (Resend)', check: intRange(0, 500, 'correos') },
+  'correo.asesores': { label: 'Correos de los asesores (avisos de solicitudes sin existencias)', check: recipientsError },
+  'correo.marketing': { label: 'Correos del equipo de marketing (alertas de ROAS)', check: recipientsError },
   moneda: { label: 'Moneda', check: (v) => (/^[A-Z]{3}$/.test(v) ? null : 'Use el código ISO de 3 letras, p. ej. COP.') },
 }
 
