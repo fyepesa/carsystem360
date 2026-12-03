@@ -18,6 +18,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ key: s
   const body = await parseBody(req, schema)
   if (!body.ok) return body.response
   const d = body.data
+  if (key.startsWith('rbac.')) return badRequest('Los permisos por rol se cambian en Usuarios y Roles.', 403)
   const invalid = validateSetting(key, d.value)
   if (invalid) return badRequest(invalid)
 

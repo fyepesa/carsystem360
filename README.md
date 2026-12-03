@@ -82,6 +82,11 @@ Variables de la IA: `GEMINI_API_KEY` (Google AI Studio, plan gratuito) y opciona
 
 Todo vive en **Marketing y Campañas** (`/admin/marketing`), en pestañas: Campañas y ROAS (ROAS, costo por venta, embudo, escenario −20 %, alerta a Make bajo el umbral), Cartera RFM (solo gerencia), Precios y oferta (descuento por segmento + oferta de inauguración, sin romper el margen mínimo), Recordatorios A/B (con autorización, máximo 2, enlace de baja, plazo configurable) y Contenidos e IA (precisión sobre los 10 PQR y 3 ataques, 8 casos de prueba, base de conocimiento). Detalle y eventos de Make: `docs/marketing.md`.
 
+## Permisos y precios editables por el administrador
+
+- **Usuarios y Roles → Permisos por rol:** el Administrador marca o desmarca los permisos de Gerencia, Coordinación, Asesor, Bodega, Logística y Marketing, y puede restablecer los predeterminados. Se aplican en el servidor (páginas y API) desde la siguiente página que abra el usuario y quedan en la auditoría (`CAMBIAR_PERMISOS_ROL`). Los roles Administrador y Cliente son fijos para evitar bloqueos y mantener aislado el portal. Se guardan en el parámetro `rbac.permisos_por_rol`, que solo se edita desde esa pantalla.
+- **Marketing y campañas → Precios y oferta:** Gerencia y Administración (permiso `pricing.promotions`) cambian el descuento de talleres y particulares y la oferta de inauguración (porcentaje y fechas en hora de Colombia). Al guardar se avisa qué referencias quedan limitadas por el margen mínimo.
+
 ## Prueba paso a paso por rol
 
 Usuarios de prueba: uno por rol con el correo `<rol>@carsystem.com`. Las claves de producción se entregan solo en el formulario docente; en la copia local, la clave queda en `.env` como `DEMO_USERS_PASSWORD`.

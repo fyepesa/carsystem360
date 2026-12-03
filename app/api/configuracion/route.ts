@@ -20,6 +20,7 @@ export async function POST(req: Request) {
   const body = await parseBody(req, schema)
   if (!body.ok) return body.response
   const d = body.data
+  if (d.key.startsWith('rbac.')) return badRequest('Los permisos por rol se cambian en Usuarios y Roles.', 403)
   const invalid = validateSetting(d.key, d.value)
   if (invalid) return badRequest(invalid)
 

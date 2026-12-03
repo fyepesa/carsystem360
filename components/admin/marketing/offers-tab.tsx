@@ -7,8 +7,8 @@ import { formatCOP } from '@/lib/format'
 import { ActionDialog } from '@/components/admin/action-dialog'
 import { DataTable, LoadError, Pill } from '@/components/admin/module-ui'
 
-/** Regla de precio por segmento y oferta de inauguración. Solo gerencia las cambia (catalog.price). */
-export async function OffersTab({ canPrice }: { canPrice: boolean }) {
+/** Regla de precio por segmento y oferta de inauguración. Las cambian gerencia y administración (pricing.promotions). */
+export async function OffersTab({ canEdit }: { canEdit: boolean }) {
   let data
   try {
     const [seg, offer, margin, products] = await Promise.all([
@@ -32,20 +32,20 @@ export async function OffersTab({ canPrice }: { canPrice: boolean }) {
           <p className="text-xs text-muted-foreground">Descuento automático por segmento</p>
           <p className="text-sm">Talleres: <strong>{seg.TALLER} %</strong></p>
           <p className="text-sm">Particulares: <strong>{seg.PARTICULAR} %</strong></p>
-          {canPrice && (
+          {canEdit && (
             <div className="flex flex-wrap gap-2 pt-1">
               {(['TALLER', 'PARTICULAR'] as const).map((s) => (
                 <ActionDialog
                   key={s}
-                  label={s === 'TALLER' ? 'Talleres' : 'Particulares'}
+                  label={`Editar ${s === 'TALLER' ? 'talleres' : 'particulares'}`}
                   title={`Descuento automático para ${s === 'TALLER' ? 'talleres' : 'particulares'}`}
-                  description="Se aplica en la cotización automática. Nunca baja del margen mínimo: si lo rompe, se limita solo."
+                  description={`Se suma a la oferta vigente en la cotización automática. Nunca baja del margen mínimo de ${margin} %: si una referencia no lo permite, se aplica su máximo y se le avisa al guardar.`}
                   endpoint="/api/marketing/configuracion"
                   method="PATCH"
                   size="sm"
                   variant="outline"
                   fixed={{ clave: `precios.descuento_segmento.${s}` }}
-                  fields={[{ name: 'valor', label: 'Descuento (%)', type: 'number', min: 0, required: true, defaultValue: String(seg[s]) }]}
+                  fields={[{ name: 'valor', label: 'Descuento (%)', type: 'number', min: 0, required: true, defaultValue: String(seg[s]), hint: 'Número entero de 0 a 30.' }]}
                 />
               ))}
             </div>
@@ -56,18 +56,18 @@ export async function OffersTab({ canPrice }: { canPrice: boolean }) {
           {offer ? (
             <>
               <p className="text-sm font-semibold">{offer.nombre} · {offer.codigo}</p>
-              <p className="text-sm">{offer.descuentoPct} % del {offer.desde} al {offer.hasta}</p>
+              <p className="text-sm">{offer.descuentoPct} % del {offer.desde} al {offer.hasta} <span className="text-xs text-muted-foreground">(hora de Colombia)</span></p>
               <Pill tone={vigente ? 'turquoise' : 'muted'}>{vigente ? 'Vigente hoy' : 'Fuera de vigencia'}</Pill>
             </>
           ) : (
             <p className="text-sm">Sin oferta configurada.</p>
           )}
-          {canPrice && (
+          {canEdit && (
             <div className="pt-1">
               <ActionDialog
                 label="Editar oferta"
                 title="Oferta de inauguración"
-                description="Se suma al descuento del segmento en las cotizaciones automáticas dentro de la vigencia (fechas incluidas, hora de Colombia)."
+                description={`Se suma al descuento del segmento en las cotizaciones automáticas entre las dos fechas, ambas incluidas (desde las 00:00 del inicio hasta las 23:59 del final, hora de Colombia). Nunca baja del margen mínimo de ${margin} %.`}
                 endpoint="/api/marketing/configuracion"
                 method="PATCH"
                 size="sm"
@@ -76,9 +76,9 @@ export async function OffersTab({ canPrice }: { canPrice: boolean }) {
                 fields={[
                   { name: 'nombre', label: 'Nombre', required: true, defaultValue: offer?.nombre ?? 'Oferta de inauguración' },
                   { name: 'codigo', label: 'Código', required: true, defaultValue: offer?.codigo ?? 'LANZA-CS360' },
-                  { name: 'descuentoPct', label: 'Descuento (%)', type: 'number', min: 0, required: true, defaultValue: String(offer?.descuentoPct ?? 5) },
-                  { name: 'desde', label: 'Desde', type: 'date', required: true, defaultValue: offer?.desde },
-                  { name: 'hasta', label: 'Hasta', type: 'date', required: true, defaultValue: offer?.hasta },
+                  { name: 'descuentoPct', label: 'Descuento (%)', type: 'number', min: 0, required: true, defaultValue: String(offer?.descuentoPct ?? 5), hint: 'De 0 a 30. Con 0 la oferta queda desactivada.' },
+                  { name: 'desde', label: 'Desde (inicio del día, hora de Colombia)', type: 'date', required: true, defaultValue: offer?.desde },
+                  { name: 'hasta', label: 'Hasta (fin del día, hora de Colombia)', type: 'date', required: true, defaultValue: offer?.hasta },
                 ]}
               />
             </div>

@@ -28,7 +28,7 @@ export default async function MarketingPage({ searchParams }: { searchParams: Pr
   const user = await requireStaff('marketing.view', '/admin/marketing')
   const canManage = hasPermission(user.role, 'marketing.manage')
   const canRfm = hasPermission(user.role, 'marketing.rfm')
-  const canPrice = hasPermission(user.role, 'catalog.price')
+  const canPromo = hasPermission(user.role, 'pricing.promotions')
   const { vista } = await searchParams
   const visible = TABS.filter((t) => t.id !== 'rfm' || canRfm)
   const tab: TabId = (visible.find((t) => t.id === vista)?.id ?? 'campanas') as TabId
@@ -80,14 +80,14 @@ export default async function MarketingPage({ searchParams }: { searchParams: Pr
         items={[
           { label: 'Consultar campañas', allowed: true },
           { label: 'Registrar campañas, umbral y recordatorios', allowed: canManage },
-          { label: 'Cambiar descuentos y oferta', allowed: canPrice },
+          { label: 'Cambiar descuentos y oferta', allowed: canPromo },
           { label: 'Ver cartera RFM', allowed: canRfm },
         ]}
       />
 
       {tab === 'campanas' && <CampaignsTab canManage={canManage} />}
       {tab === 'rfm' && canRfm && <RfmTab />}
-      {tab === 'ofertas' && <OffersTab canPrice={canPrice} />}
+      {tab === 'ofertas' && <OffersTab canEdit={canPromo} />}
       {tab === 'recordatorios' && <RemindersTab canManage={canManage} />}
       {tab === 'contenidos' && <ContentTab canManage={canManage} />}
     </div>

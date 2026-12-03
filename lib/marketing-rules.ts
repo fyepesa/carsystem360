@@ -166,6 +166,27 @@ export function autoDiscount(i: { listPrice: number; cost: number | null; minMar
   return { pct, solicitado, limitadoPorMargen: pct < solicitado, partes: { segmento: i.segmentPct, oferta: i.offerPct } }
 }
 
+export interface MarginLimit { sku: string; maxPct: number }
+
+/**
+ * Referencias en las que un descuento total (segmento + oferta) supera lo que permite el margen mínimo.
+ * No bloquea el cambio: la cotización limita el descuento sola; sirve para avisar a quien lo configura.
+ */
+export function marginLimits(products: { sku: string; listPrice: number; cost: number | null }[], totalPct: number, minMarginPct: number): MarginLimit[] {
+  if (!(totalPct > 0)) return []
+  return products
+    .filter((p) => p.cost !== null)
+    .map((p) => ({ sku: p.sku, maxPct: maxDiscountPct(p.listPrice, p.cost, minMarginPct) }))
+    .filter((p) => p.maxPct < totalPct)
+}
+
+/** Texto corto del aviso de margen para la respuesta de la API. */
+export function marginWarning(limits: MarginLimit[], totalPct: number, minMarginPct: number): string | null {
+  if (!limits.length) return null
+  const lista = limits.slice(0, 4).map((l) => `${l.sku} (máx. ${l.maxPct.toLocaleString('es-CO')} %)`).join(', ')
+  return `Atención: con hasta ${totalPct.toLocaleString('es-CO')} % en total (segmento + oferta), el margen mínimo de ${minMarginPct} % limita el descuento en ${limits.length} referencia(s): ${lista}${limits.length > 4 ? ', entre otras' : ''}. En esas se aplica el máximo permitido.`
+}
+
 // ───────────── Recordatorios A/B ─────────────
 
 export const MAX_RECORDATORIOS = 2

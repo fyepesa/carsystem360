@@ -3,21 +3,23 @@ import { z } from 'zod'
 import { prisma } from '@/lib/db'
 import { apiGuard, audit } from '@/lib/authz'
 import { badRequest, parseBody, serverError } from '@/lib/api'
-import { SETTING_RULES, validateSetting } from '@/lib/settings'
-import { OFFER_KEY } from '@/lib/marketing'
+import { SETTING_RULES, minMarginPct, validateSetting } from '@/lib/settings'
+import { OFFER_KEY, launchOffer, segmentDiscounts } from '@/lib/marketing'
+import { marginLimits, marginWarning } from '@/lib/marketing-rules'
 import type { PermissionCode } from '@/lib/rbac'
 
 export const dynamic = 'force-dynamic'
 
-// Quién cambia cada parámetro: lo que toca precios es solo de gerencia (catalog.price); el resto, marketing.
+// Quién cambia cada parámetro: descuentos por segmento y oferta, gerencia y administración (pricing.promotions);
+// el resto, marketing. El precio de lista sigue siendo solo de gerencia (catalog.price, en el catálogo).
 const PERMISO: Record<string, PermissionCode> = {
   'marketing.roas_umbral': 'marketing.manage',
   'seguimiento.plazo_min': 'marketing.manage',
   'seguimiento.plantilla_A': 'marketing.manage',
   'seguimiento.plantilla_B': 'marketing.manage',
-  'precios.descuento_segmento.TALLER': 'catalog.price',
-  'precios.descuento_segmento.PARTICULAR': 'catalog.price',
-  [OFFER_KEY]: 'catalog.price',
+  'precios.descuento_segmento.TALLER': 'pricing.promotions',
+  'precios.descuento_segmento.PARTICULAR': 'pricing.promotions',
+  [OFFER_KEY]: 'pricing.promotions',
 }
 
 const fecha = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, { message: 'Fecha inválida (AAAA-MM-DD).' })
@@ -67,8 +69,19 @@ export async function PATCH(req: Request) {
       create: { key: d.clave, value, description: SETTING_RULES[d.clave]?.label ?? 'Oferta de inauguración (JSON)' },
       update: { value },
     })
-    await audit(g.user, 'CAMBIAR_PARAMETRO_MARKETING', 'SystemSetting', d.clave, { anterior: prev?.value ?? '(por defecto)', nuevo: value })
-    return NextResponse.json({ message: 'Parámetro actualizado.' })
+    // Aviso de margen: segmento + oferta contra el margen mínimo de cada referencia (no bloquea: la cotización limita sola).
+    let aviso: string | null = null
+    if (d.clave.startsWith('precios.')) {
+      const [seg, offer, margin, products] = await Promise.all([
+        segmentDiscounts(), launchOffer(), minMarginPct(),
+        prisma.product.findMany({ where: { deletedAt: null, active: true, published: true }, select: { sku: true, price: true, cost: true } }),
+      ])
+      const total = Math.max(seg.TALLER, seg.PARTICULAR) + (offer?.descuentoPct ?? 0)
+      const limits = marginLimits(products.map((p) => ({ sku: p.sku, listPrice: Number(p.price), cost: p.cost === null ? null : Number(p.cost) })), total, margin)
+      aviso = marginWarning(limits, total, margin)
+    }
+    await audit(g.user, 'CAMBIAR_PARAMETRO_MARKETING', 'SystemSetting', d.clave, { anterior: prev?.value ?? '(por defecto)', nuevo: value, avisoMargen: aviso })
+    return NextResponse.json({ message: aviso ? `Guardado. ${aviso}` : 'Guardado. Ninguna referencia queda por debajo del margen mínimo.', aviso })
   } catch (e) {
     return serverError('Error guardando parámetro de marketing', e)
   }

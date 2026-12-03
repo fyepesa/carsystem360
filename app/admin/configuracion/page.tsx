@@ -37,7 +37,7 @@ export default async function ConfiguracionPage({ searchParams }: { searchParams
   let failed = false
   try {
     const [s, l, e, b] = await Promise.all([
-      prisma.systemSetting.findMany({ orderBy: { key: 'asc' } }),
+      prisma.systemSetting.findMany({ where: { NOT: { key: { startsWith: 'rbac.' } } }, orderBy: { key: 'asc' } }),
       canAudit
         ? prisma.auditLog.findMany({
             where: entityFilter ? { entity: entityFilter } : undefined,
