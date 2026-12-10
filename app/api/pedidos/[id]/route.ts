@@ -37,10 +37,14 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
     const allowed = ALLOWED[o.status] ?? []
     if (!allowed.includes(d.status)) return badRequest(`No se permite pasar de ${o.status} a ${d.status} desde aquí. Use Despachar o Cancelar según corresponda.`, 409)
 
-    await prisma.$transaction([
-      prisma.order.update({ where: { id }, data: { status: d.status as never, ...(d.status === 'ENTREGADO' ? { deliveredAt: new Date() } : {}) } }),
-      prisma.orderStatusHistory.create({ data: { orderId: id, fromStatus: o.status as never, toStatus: d.status as never, note: d.note ?? null, userName: g.user.name } }),
-    ])
+    // Cambio condicionado al estado leído: si otro usuario despachó o canceló el pedido entretanto, no se pisa.
+    const changed = await prisma.$transaction(async (tx) => {
+      const r = await tx.order.updateMany({ where: { id, status: o.status, isHistorical: false }, data: { status: d.status as never, ...(d.status === 'ENTREGADO' ? { deliveredAt: new Date() } : {}) } })
+      if (r.count === 0) return false
+      await tx.orderStatusHistory.create({ data: { orderId: id, fromStatus: o.status as never, toStatus: d.status as never, note: d.note ?? null, userName: g.user.name } })
+      return true
+    })
+    if (!changed) return badRequest('Otro usuario cambió el estado del pedido. Actualice la página e intente de nuevo.', 409)
     await audit(g.user, 'CAMBIAR_ESTADO_PEDIDO', 'Order', id, { numero: o.number, de: o.status, a: d.status })
     return NextResponse.json({ message: `Pedido ${o.number} ahora está ${d.status}.` })
   } catch (e) {

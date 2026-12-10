@@ -7,6 +7,7 @@ import { computeLines, itemsSchema } from '@/lib/pricing'
 import { hasPermission } from '@/lib/rbac'
 import { minMarginPct } from '@/lib/settings'
 import { customerInScope } from '@/lib/scope'
+import { FlowError, reserveOrderItems } from '@/lib/stock'
 
 export const dynamic = 'force-dynamic'
 
@@ -52,18 +53,15 @@ export async function POST(req: Request) {
           },
           select: { id: true, number: true, items: { select: { id: true, productId: true, quantity: true } } },
         })
-        for (const it of order.items) {
-          const p = await tx.product.update({ where: { id: it.productId }, data: { stockReserved: { increment: it.quantity } }, select: { stockOnHand: true, stockReserved: true } })
-          await tx.stockReservation.create({ data: { productId: it.productId, orderId: order.id, orderItemId: it.id, quantity: it.quantity, status: 'ACTIVA' } })
-          await tx.inventoryMovement.create({ data: { productId: it.productId, type: 'RESERVA', quantity: it.quantity, onHandAfter: p.stockOnHand, reservedAfter: p.stockReserved, reason: `Reserva por pedido ${order.number}`, orderId: order.id, userId: g.user.id, sourceFile: 'crm' } })
-        }
+        // Reserva atómica: si otro usuario tomó las unidades entre la validación y este punto, se revierte todo.
+        await reserveOrderItems(tx, order, g.user)
         return order
       }),
     )
     await audit(g.user, 'CREAR_PEDIDO', 'Order', result.id, { numero: result.number, items: d.items.length })
     return NextResponse.json({ message: `Pedido ${result.number} creado y stock reservado.` }, { status: 201 })
   } catch (e) {
-    if (e instanceof StockError) return badRequest(e.message, 409)
+    if (e instanceof StockError || e instanceof FlowError) return badRequest(e.message, 409)
     return serverError('Error creando pedido', e)
   }
 }
