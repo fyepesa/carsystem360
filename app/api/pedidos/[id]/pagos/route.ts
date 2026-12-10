@@ -4,6 +4,7 @@ import { prisma } from '@/lib/db'
 import { apiGuard, audit } from '@/lib/authz'
 import { badRequest, optText, parseBody, serverError } from '@/lib/api'
 import { PAYMENT_METHODS } from '@/lib/catalogs'
+import { FlowError, registerPayment, toMoney } from '@/lib/stock'
 
 export const dynamic = 'force-dynamic'
 
@@ -13,9 +14,7 @@ const schema = z.object({
   reference: optText(80),
 })
 
-const round = (n: number) => Math.round(n * 100) / 100
-
-/** Registra un pago sobre un pedido y actualiza el estado de pago (payments.register). */
+/** Registra un pago sobre un pedido y actualiza el saldo y el estado de pago en la misma transacción (payments.register). */
 export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const g = await apiGuard('payments.register')
   if (!g.ok) return g.response
@@ -25,23 +24,13 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   const d = body.data
 
   try {
-    const o = await prisma.order.findUnique({ where: { id }, select: { id: true, number: true, total: true, paidAmount: true, status: true, isHistorical: true } })
-    if (!o) return badRequest('El pedido no existe.', 404)
-    if (o.isHistorical) return badRequest('Los pedidos históricos ya están liquidados.', 409)
-    if (o.status === 'CANCELADO') return badRequest('No se pueden registrar pagos de un pedido cancelado.', 409)
-    const total = Number(o.total)
-    const prevPaid = Number(o.paidAmount)
-    const newPaid = round(prevPaid + d.amount)
-    if (newPaid > total + 0.5) return badRequest(`El pago excede el saldo pendiente (${round(total - prevPaid)}).`, 409)
-    const paymentStatus = newPaid >= total - 0.5 ? 'PAGADO' : newPaid > 0 ? 'PARCIAL' : 'PENDIENTE'
-
-    await prisma.$transaction([
-      prisma.payment.create({ data: { orderId: id, amount: d.amount, method: d.method, reference: d.reference ?? null, userName: g.user.name } }),
-      prisma.order.update({ where: { id }, data: { paidAmount: newPaid, paymentStatus } }),
-    ])
-    await audit(g.user, 'REGISTRAR_PAGO', 'Order', id, { numero: o.number, monto: d.amount, medio: d.method, pagadoTotal: newPaid, estadoPago: paymentStatus })
-    return NextResponse.json({ message: `Pago de ${d.amount} registrado en ${o.number}. Estado: ${paymentStatus}.` }, { status: 201 })
+    const amount = toMoney(d.amount)
+    if (amount.lte(0)) return badRequest('El monto debe ser mayor que cero.')
+    const r = await prisma.$transaction((tx) => registerPayment(tx, id, { amount, method: d.method, reference: d.reference }, g.user))
+    await audit(g.user, 'REGISTRAR_PAGO', 'Order', id, { numero: r.number, monto: amount.toNumber(), medio: d.method, pagadoTotal: r.paid.toNumber(), estadoPago: r.paymentStatus })
+    return NextResponse.json({ message: `Pago de ${amount.toFixed(2)} registrado en ${r.number}. Estado: ${r.paymentStatus}.` }, { status: 201 })
   } catch (e) {
+    if (e instanceof FlowError) return badRequest(e.message, e.status)
     return serverError('Error registrando pago', e)
   }
 }

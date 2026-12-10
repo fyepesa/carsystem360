@@ -54,7 +54,9 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
 
     if (!hasPermission(g.user.role, 'quotes.convert')) return badRequest('No tiene permiso para cerrar ventas (convertir en pedido).', 403)
     const order = await prisma.$transaction(async (tx) => {
-      await tx.quotation.update({ where: { id }, data: { status: 'ACEPTADA', ...assign } })
+      // Solo si sigue abierta: dos cierres simultáneos no generan dos pedidos.
+      const open = await tx.quotation.updateMany({ where: { id, status: { notIn: [...CLOSED] as never } }, data: { status: 'ACEPTADA', ...assign } })
+      if (open.count === 0) throw new QuoteFlowError('La cotización ya fue cerrada por otro usuario. Actualice la página.')
       await tx.quotationStatusHistory.create({ data: { quotationId: id, fromStatus: q.status as never, toStatus: 'ACEPTADA', note: `Ganada${d.nota ? `: ${d.nota}` : ''}`, userId: g.user.id, userName: g.user.name } })
       return convertQuotation(tx, id, g.user, 'ACEPTADA')
     })

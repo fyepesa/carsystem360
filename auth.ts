@@ -3,9 +3,14 @@ import Credentials from 'next-auth/providers/credentials';
 import { PrismaAdapter } from '@auth/prisma-adapter';
 import bcrypt from 'bcryptjs';
 import { prisma } from '@/lib/db';
+import { ipFrom, loginBlocked, recordLoginFailure } from '@/lib/login-guard';
 
 class InactiveUserError extends CredentialsSignin {
   code = 'inactivo';
+}
+
+class TooManyAttemptsError extends CredentialsSignin {
+  code = 'limite';
 }
 
 export const { handlers, auth, signIn, signOut } = NextAuth({
@@ -20,14 +25,19 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         email: { label: 'Correo', type: 'email' },
         password: { label: 'Contraseña', type: 'password' },
       },
-      async authorize(raw) {
-        const email = String(raw?.email ?? '').trim().toLowerCase();
+      async authorize(raw, request) {
+        const email = String(raw?.email ?? '').trim().toLowerCase().slice(0, 254);
         const password = String(raw?.password ?? '');
         if (!email || !password) return null;
+        // Fuerza bruta: límite por IP y por cuenta antes de consultar la contraseña.
+        const ip = ipFrom(request?.headers);
+        if ((await loginBlocked(prisma, email, ip)) !== null) throw new TooManyAttemptsError();
         const user = await prisma.user.findUnique({ where: { email } });
-        if (!user?.password || user?.deletedAt) return null;
-        const ok = await bcrypt.compare(password, user.password);
-        if (!ok) return null;
+        const ok = !!user?.password && !user?.deletedAt && (await bcrypt.compare(password, user.password));
+        if (!user || !ok) {
+          await recordLoginFailure(prisma, email, ip);
+          return null;
+        }
         if (!user.active) throw new InactiveUserError();
         await prisma.user.update({ where: { id: user.id }, data: { lastLoginAt: new Date() } });
         await prisma.auditLog.create({

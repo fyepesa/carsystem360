@@ -3,7 +3,6 @@ import { AuthError } from 'next-auth';
 import { signIn } from '@/auth';
 import { prisma } from '@/lib/db';
 import { homeFor } from '@/lib/rbac';
-import { rateLimit, clientIp } from '@/lib/rate-limit';
 
 export const dynamic = 'force-dynamic';
 
@@ -18,18 +17,13 @@ export async function POST(req: Request) {
   const email = String(body?.email ?? '').trim().toLowerCase();
   const password = String(body?.password ?? '');
   if (!email || !password) return NextResponse.json({ error: 'Correo y contraseña son obligatorios.' }, { status: 400 });
-  // Frena ataques de fuerza bruta: 10 intentos por minuto por IP y 10 cada 15 minutos por cuenta.
-  const porIp = rateLimit(`login-ip:${clientIp(req)}`, 10, 60_000);
-  const porCuenta = rateLimit(`login-cuenta:${email}`, 10, 15 * 60_000);
-  const bloqueo = !porIp.ok ? porIp : !porCuenta.ok ? porCuenta : null;
-  if (bloqueo && !bloqueo.ok) {
-    return NextResponse.json({ error: `Demasiados intentos. Intente de nuevo en ${bloqueo.retryAfterSec} s.` }, { status: 429, headers: { 'Retry-After': String(bloqueo.retryAfterSec) } });
-  }
+  // El límite de intentos (por IP y por cuenta) se aplica en authorize (auth.ts), común a todas las rutas de ingreso.
   try {
     await signIn('credentials', { email, password, redirect: false });
   } catch (e) {
     if (e instanceof AuthError) {
       const code = (e as AuthError & { code?: string })?.code;
+      if (code === 'limite') return NextResponse.json({ error: 'Demasiados intentos. Espere unos minutos e intente de nuevo.' }, { status: 429 });
       const msg = code === 'inactivo' ? 'El usuario está inactivo. Contacte al administrador.' : 'Correo o contraseña incorrectos.';
       return NextResponse.json({ error: msg }, { status: 401 });
     }

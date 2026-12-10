@@ -32,6 +32,7 @@ const NOTICES: Record<string, { tone: 'info' | 'warn' | 'error'; icon: typeof In
 function errorMessage(code?: string | null): string {
   if (!code) return ''
   if (code === 'inactivo') return NOTICES.inactivo.text
+  if (code === 'limite') return 'Demasiados intentos de ingreso. Espere unos minutos e intente de nuevo.'
   if (code === 'credentials' || code === 'CredentialsSignin') return 'Correo o contraseña incorrectos. Verifique sus datos e intente de nuevo.'
   return 'No fue posible iniciar sesión. Intente nuevamente en unos segundos.'
 }
