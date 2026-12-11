@@ -172,6 +172,9 @@ model Customer {
 
   thirdParty ThirdParty?
 
+  consents       DataConsent[]
+  habeasRequests HabeasRequest[]
+
   @@index([type])
   @@index([name])
   @@index([phone])
@@ -1444,4 +1447,75 @@ model SupplierPayment {
   createdAt         DateTime        @default(now())
 
   @@index([purchaseInvoiceId])
+}
+
+/// Registro de autorizaciones de tratamiento de datos (Ley 1581 de 2012, Decreto 1377 de 2013 art. 8: prueba de
+/// la autorización). Solo se agregan filas: el estado vigente de cada finalidad es el registro más reciente.
+model DataConsent {
+  id             String         @id @default(cuid())
+  customerId     String
+  customer       Customer       @relation(fields: [customerId], references: [id])
+  /// TRATAMIENTO, SEGUIMIENTO o PROMOCIONES
+  purpose        String
+  /// OTORGADA, NEGADA o REVOCADA
+  status         String
+  /// Versión de la política de tratamiento vigente cuando se registró
+  policyVersion  String
+  /// Medio: Formulario web, Portal (registro), Asesor, Enlace de baja, Queja por spam, Solicitud de titular, Registro anterior
+  channel        String
+  /// Soporte o texto aceptado (p. ej. «Formulario F-12» o la casilla marcada)
+  evidence       String?
+  ip             String?
+  userAgent      String?
+  recordedById   String?
+  recordedByName String?
+  requestId      String?
+  request        HabeasRequest? @relation(fields: [requestId], references: [id])
+  createdAt      DateTime       @default(now())
+
+  @@index([customerId, purpose, createdAt])
+  @@index([createdAt])
+}
+
+/// Consultas y reclamos de titulares de datos personales (Ley 1581 de 2012, arts. 14 y 15).
+model HabeasRequest {
+  id               String    @id @default(cuid())
+  code             String    @unique
+  /// CONSULTA, PRUEBA, ACTUALIZACION, RECTIFICACION, SUPRESION, REVOCATORIA o INFRACCION
+  type             String
+  /// RECIBIDA, INCOMPLETA, PRORROGADA, RESPONDIDA o DESISTIDA
+  status           String    @default("RECIBIDA")
+  channel          String
+  customerId       String?
+  customer         Customer? @relation(fields: [customerId], references: [id])
+  requesterName    String
+  documentType     String
+  documentNumber   String
+  email            String?
+  phone            String?
+  /// TITULAR, CAUSAHABIENTE o APODERADO
+  relation         String    @default("TITULAR")
+  description      String
+  identityVerified Boolean   @default(false)
+  identityNote     String?
+  receivedAt       DateTime
+  /// Inicio del término legal (radicación o fecha en que el reclamo quedó completo)
+  termStartAt      DateTime
+  dueAt            DateTime?
+  incompleteAt     DateTime?
+  extendedAt       DateTime?
+  extensionReason  String?
+  response         String?
+  /// Acción aplicada al responder (p. ej. «Datos anonimizados» o «Autorización de promociones revocada»)
+  actionTaken      String?
+  respondedAt      DateTime?
+  responsibleId    String?
+  responsibleName  String?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  consents DataConsent[]
+
+  @@index([status, dueAt])
+  @@index([customerId])
 }

@@ -20,6 +20,7 @@ export const SERIES = {
   campana: { table: 'Campaign', column: 'code', prefix: 'CMP-', pad: 2 },
   traslado: { table: 'StockTransfer', column: 'number', prefix: 'TR-', pad: 4 },
   conteo: { table: 'InventoryCount', column: 'code', prefix: 'CNT-', pad: 4 },
+  habeas: { table: 'HabeasRequest', column: 'code', prefix: 'HD-', pad: 4 },
 } as const
 
 export type Serie = keyof typeof SERIES
