@@ -114,6 +114,7 @@ export const PERMISSIONS = {
   'orders.cancel': { module: 'Ventas y pedidos', description: 'Cancelar pedidos y liberar reservas' },
   'payments.register': { module: 'Ventas y pedidos', description: 'Registrar pagos' },
   'credit.manage': { module: 'Ventas y pedidos', description: 'Definir cupo y plazo de crédito de los clientes' },
+  'invoicing.issue': { module: 'Ventas y pedidos', description: 'Emitir facturas electrónicas y notas crédito, y registrar retenciones del cliente' },
 
   'logistics.view': { module: 'Entregas y logística', description: 'Ver rutas y entregas' },
   'logistics.manage': { module: 'Entregas y logística', description: 'Gestionar rutas y entregas' },
@@ -131,6 +132,11 @@ export const PERMISSIONS = {
 
   'purchasing.view': { module: 'Proveedores y compras', description: 'Ver proveedores y órdenes de compra' },
   'purchasing.manage': { module: 'Proveedores y compras', description: 'Gestionar órdenes de compra' },
+  'payables.manage': { module: 'Proveedores y compras', description: 'Registrar facturas de proveedores y pagos (cuentas por pagar)' },
+
+  'accounting.view': { module: 'Contabilidad', description: 'Consultar comprobantes, libros e informes contables' },
+  'accounting.manage': { module: 'Contabilidad', description: 'Registrar notas contables, plan de cuentas, terceros, impuestos y parametrización' },
+  'accounting.close': { module: 'Contabilidad', description: 'Cerrar y reabrir periodos contables y hacer el cierre anual' },
 
   'bi.view': { module: 'Inteligencia de negocios', description: 'Consultar análisis de negocio' },
   'kpi.goals': { module: 'Inteligencia de negocios', description: 'Fijar las metas de los indicadores' },
@@ -165,6 +171,7 @@ export const ROLE_PERMISSIONS: Record<RoleCode, PermissionCode[]> = {
     'inventory.view', 'inventory.adjust_approve',
     'quotes.view', 'quotes.view_all', 'quotes.approve_discount',
     'orders.view', 'orders.view_all', 'orders.cancel', 'credit.manage',
+    'accounting.view', 'accounting.close',
     'logistics.view', 'comms.view', 'marketing.view', 'marketing.rfm', 'pricing.promotions', 'pqr.view', 'purchasing.view',
     'bi.view', 'kpi.goals', 'ai.view', 'ai.use',
     'users.view', 'settings.view', 'audit.view',
@@ -174,7 +181,7 @@ export const ROLE_PERMISSIONS: Record<RoleCode, PermissionCode[]> = {
     'crm.view', 'crm.view_all', 'crm.create', 'crm.edit', 'tasks.assign',
     'catalog.view', 'inventory.view', 'inventory.reserve',
     'quotes.view', 'quotes.view_all', 'quotes.create', 'quotes.edit', 'quotes.approve_discount', 'quotes.convert',
-    'orders.view', 'orders.view_all', 'orders.manage', 'orders.cancel', 'payments.register',
+    'orders.view', 'orders.view_all', 'orders.manage', 'orders.cancel', 'payments.register', 'invoicing.issue',
     'comms.view', 'comms.manage', 'pqr.view', 'pqr.manage',
     'bi.view', 'ai.view', 'ai.use',
     'users.view',
@@ -212,7 +219,7 @@ export const ROLE_PERMISSIONS: Record<RoleCode, PermissionCode[]> = {
   CLIENTE: ['portal.own'],
 };
 
-// ───────────── Menú lateral (15 secciones del documento de requisitos) ─────────────
+// ───────────── Menú lateral (15 secciones del documento de requisitos + Contabilidad, Fase B) ─────────────
 // status: 'funcional' = construido y probado; 'estructura' = navegación + página base (en construcción).
 export interface NavSection {
   key: string;
@@ -235,6 +242,7 @@ export const NAV_SECTIONS: NavSection[] = [
   { key: 'marketing', label: 'Marketing y Campañas', href: '/admin/marketing', icon: 'Megaphone', permission: 'marketing.view', status: 'funcional' },
   { key: 'pqr', label: 'PQR y Garantías', href: '/admin/pqr', icon: 'AlertCircle', permission: 'pqr.view', status: 'funcional' },
   { key: 'purchasing', label: 'Proveedores y Compras', href: '/admin/compras', icon: 'Building', permission: 'purchasing.view', status: 'funcional' },
+  { key: 'accounting', label: 'Contabilidad', href: '/admin/contabilidad', icon: 'Calculator', permission: 'accounting.view', status: 'funcional' },
   { key: 'bi', label: 'Inteligencia de Negocios', href: '/admin/bi', icon: 'BarChart3', permission: 'bi.view', status: 'funcional' },
   { key: 'ai', label: 'IA y Automatizaciones', href: '/admin/ia', icon: 'Bot', permission: 'ai.use', status: 'funcional' },
   { key: 'users', label: 'Usuarios y Roles', href: '/admin/usuarios', icon: 'Shield', permission: 'users.view', status: 'funcional' },

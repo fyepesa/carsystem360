@@ -11,6 +11,8 @@ import { LineItemsDialog } from '@/components/admin/line-items-dialog'
 import { DataTable, LoadError, ModuleHeader, Pill, RoleActions } from '@/components/admin/module-ui'
 import type { PillTone } from '@/components/admin/module-ui'
 import { CarteraTab } from '@/components/admin/pedidos/cartera-tab'
+import { FacturasTab } from '@/components/admin/pedidos/facturas-tab'
+import { FacturarDialog } from '@/components/admin/pedidos/facturar-dialog'
 
 export const dynamic = 'force-dynamic'
 export const metadata: Metadata = { title: 'Ventas y pedidos' }
@@ -43,7 +45,13 @@ export default async function PedidosPage({ searchParams }: { searchParams: Prom
   const scoped = user.role === 'ASESOR' && !seeAll
   const canCredit = hasPermission(user.role, 'credit.manage')
   // La cartera de toda la empresa la ven quienes ven todos los pedidos o administran el crédito.
-  const tabs = [{ id: 'pedidos', label: 'Pedidos' }, ...(seeAll || canCredit ? [{ id: 'cartera', label: 'Cartera y crédito' }] : [])]
+  const canInvoice = hasPermission(user.role, 'invoicing.issue')
+  const seeInvoices = canInvoice || hasPermission(user.role, 'accounting.view')
+  const tabs = [
+    { id: 'pedidos', label: 'Pedidos' },
+    ...(seeInvoices ? [{ id: 'facturas', label: 'Facturas electrónicas' }] : []),
+    ...(seeAll || canCredit ? [{ id: 'cartera', label: 'Cartera y crédito' }] : []),
+  ]
   const { vista } = await searchParams
   const tab = tabs.find((t) => t.id === vista)?.id ?? 'pedidos'
 
@@ -59,7 +67,8 @@ export default async function PedidosPage({ searchParams }: { searchParams: Prom
       take: 300,
       select: {
         id: true, number: true, date: true, status: true, total: true, paidAmount: true, paymentStatus: true,
-        isHistorical: true, channel: true, customer: { select: { code: true, name: true } },
+        isHistorical: true, channel: true, customer: { select: { code: true, name: true, thirdParty: { select: { id: true } } } },
+        salesInvoices: { where: { kind: 'FACTURA', status: { notIn: ['ANULADA', 'RECHAZADA'] } }, select: { fullNumber: true, status: true }, take: 1 },
         quotation: { select: { number: true } }, _count: { select: { items: true } },
       },
     })
@@ -110,6 +119,7 @@ export default async function PedidosPage({ searchParams }: { searchParams: Prom
         { label: 'Despachar', allowed: canPrepare },
         { label: 'Cancelar', allowed: canCancel },
         { label: 'Definir cupo de crédito', allowed: canCredit },
+        { label: 'Facturar electrónicamente', allowed: canInvoice },
       ]} />
       <nav aria-label="Vistas" className="flex flex-wrap gap-2">
         {tabs.map((t) => (
@@ -125,6 +135,8 @@ export default async function PedidosPage({ searchParams }: { searchParams: Prom
       </nav>
       {tab === 'cartera' ? (
         <CarteraTab canManage={canCredit} />
+      ) : tab === 'facturas' ? (
+        <FacturasTab canIssue={canInvoice} />
       ) : failed ? (
         <LoadError what="los pedidos" />
       ) : (
@@ -149,9 +161,12 @@ export default async function PedidosPage({ searchParams }: { searchParams: Prom
                 <span key="d" className="whitespace-nowrap text-xs">{formatDate(o.date)}</span>,
                 <span key="c" className="text-xs">{o.customer ? `${o.customer.code} · ${o.customer.name}` : 'Mostrador'}</span>,
                 <Pill key="s" tone={st.tone}>{st.label}</Pill>,
-                <div key="p" className="space-y-1"><Pill tone={pay.tone}>{pay.label}</Pill>{balance > 0 && !locked && <p className="text-xs text-muted-foreground">Saldo {formatCOP(balance)}</p>}</div>,
+                <div key="p" className="space-y-1"><Pill tone={pay.tone}>{pay.label}</Pill>{o.salesInvoices[0] && <p className="font-mono text-xs text-muted-foreground">Fact. {o.salesInvoices[0].fullNumber}</p>}{balance > 0 && !locked && <p className="text-xs text-muted-foreground">Saldo {formatCOP(balance)}</p>}</div>,
                 <span key="t" className="whitespace-nowrap text-xs font-semibold">{formatCOP(total)}</span>,
                 <div key="a" className="flex flex-wrap gap-2">
+                  {!locked && canInvoice && !o.salesInvoices[0] && ['CONFIRMADO', 'PREPARACION', 'DESPACHADO', 'ENTREGADO', 'PARCIAL'].includes(o.status) && (
+                    <FacturarDialog orderId={o.id} number={o.number} customerName={o.customer?.name ?? null} hasThirdParty={!o.customer || Boolean(o.customer.thirdParty)} />
+                  )}
                   {!locked && canPrepare && canDispatch && (
                     <ActionDialog label="Despachar" title={`Despachar ${o.number}`} description="Se descuenta el stock de bodega y se consumen las reservas." endpoint={`/api/pedidos/${o.id}/despachar`} icon="truck" variant="outline" size="sm" submitLabel="Confirmar despacho" fields={[]} />
                   )}

@@ -9,6 +9,7 @@ import { LineItemsDialog } from '@/components/admin/line-items-dialog'
 import { DataTable, LoadError, ModuleHeader, Pill, RoleActions } from '@/components/admin/module-ui'
 import type { PillTone } from '@/components/admin/module-ui'
 import { ReordenTab } from '@/components/admin/compras/reorden-tab'
+import { CxpTab } from '@/components/admin/compras/cxp-tab'
 import { countReorder } from '@/lib/reorden'
 
 export const dynamic = 'force-dynamic'
@@ -24,9 +25,11 @@ const STATUS: Record<string, { label: string; tone: PillTone }> = {
 export default async function ComprasPage({ searchParams }: { searchParams: Promise<{ vista?: string }> }) {
   const user = await requireStaff('purchasing.view', '/admin/compras')
   const { vista } = await searchParams
-  const tab = vista === 'reorden' ? 'reorden' : 'ordenes'
   const canManage = hasPermission(user.role, 'purchasing.manage')
   const canReceive = canManage || hasPermission(user.role, 'inventory.move')
+  const canPayables = hasPermission(user.role, 'payables.manage')
+  const seePayables = canPayables || hasPermission(user.role, 'accounting.view')
+  const tab = vista === 'reorden' ? 'reorden' : vista === 'cxp' && seePayables ? 'cxp' : 'ordenes'
 
   let orders: Awaited<ReturnType<typeof loadOrders>> = []
   let suppliers: Awaited<ReturnType<typeof loadSuppliers>> = []
@@ -71,6 +74,7 @@ export default async function ComprasPage({ searchParams }: { searchParams: Prom
   const tabs = [
     { id: 'ordenes', label: 'Órdenes y proveedores' },
     { id: 'reorden', label: `Reorden${reorderCount ? ` (${reorderCount})` : ''}` },
+    ...(seePayables ? [{ id: 'cxp', label: 'Cuentas por pagar' }] : []),
   ]
 
   return (
@@ -128,7 +132,9 @@ export default async function ComprasPage({ searchParams }: { searchParams: Prom
           </Link>
         ))}
       </nav>
-      {tab === 'reorden' && !failed ? (
+      {tab === 'cxp' ? (
+        <CxpTab canManage={canPayables} />
+      ) : tab === 'reorden' && !failed ? (
         <ReordenTab canManage={canManage} products={productList} />
       ) : failed ? (
         <LoadError what="compras" />
