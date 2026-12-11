@@ -105,8 +105,12 @@ export function RegisterForm() {
           className="mt-0.5 h-4 w-4 shrink-0 accent-[#2563eb]"
         />
         <span>
-          Autorizo a Carsystem Repuestos S.A.S. a tratar mis datos personales para gestionar cotizaciones, pedidos y
-          comunicaciones comerciales, conforme a la Ley 1581 de 2012.
+          Autorizo a Carsystem Repuestos S.A.S. a tratar mis datos personales para gestionar mi cuenta, cotizaciones,
+          pedidos y facturas, conforme a la Ley 1581 de 2012 y la{' '}
+          <a href="/privacidad" target="_blank" rel="noopener" className="font-medium text-primary underline" onClick={(e) => e.stopPropagation()}>
+            política de tratamiento de datos
+          </a>
+          . Puedo conocer, actualizar, rectificar o suprimir mis datos en cualquier momento.
         </span>
       </label>
       <label className="flex cursor-pointer items-start gap-2.5 rounded-lg bg-muted/60 p-3 text-xs text-muted-foreground">

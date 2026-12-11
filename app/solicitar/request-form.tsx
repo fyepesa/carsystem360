@@ -236,7 +236,7 @@ export function RequestForm() {
       <div className="surface-card space-y-3 p-5 text-sm">
         <label className="flex items-start gap-2">
           <input type="checkbox" className="mt-1" checked={autorizaDatos} onChange={(e) => setAutorizaDatos(e.target.checked)} />
-          <span><strong>Autorizo el tratamiento de mis datos personales (obligatorio)</strong> por Carsystem Repuestos S.A.S. para responder esta solicitud, conforme a la Ley 1581 de 2012. Puedo conocer, actualizar, rectificar o suprimir mis datos en cualquier momento.</span>
+          <span><strong>Autorizo el tratamiento de mis datos personales (obligatorio)</strong> por Carsystem Repuestos S.A.S. para responder esta solicitud, conforme a la Ley 1581 de 2012 y la <Link href="/privacidad" target="_blank" className="font-medium text-primary underline">política de tratamiento de datos</Link>. Puedo conocer, actualizar, rectificar o suprimir mis datos en cualquier momento.</span>
         </label>
         <label className="flex items-start gap-2">
           <input type="checkbox" className="mt-1" checked={autorizaSeguimiento} onChange={(e) => setAutorizaSeguimiento(e.target.checked)} />

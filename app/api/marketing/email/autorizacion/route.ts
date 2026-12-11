@@ -4,6 +4,7 @@ import { prisma } from '@/lib/db'
 import { apiGuard, audit } from '@/lib/authz'
 import { badRequest, parseBody, serverError } from '@/lib/api'
 import { MEDIOS_AUTORIZACION, consentOf, withConsent } from '@/lib/email-marketing-rules'
+import { recordConsent } from '@/lib/privacidad'
 
 export const dynamic = 'force-dynamic'
 
@@ -36,12 +37,18 @@ export async function POST(req: Request) {
     if (d.estado === 'retirado' && consentOf(c.commPreferences, 'promociones') !== 'autorizado') return badRequest('Este cliente no tiene autorización vigente.')
     const fecha = new Date().toISOString().slice(0, 10)
     const nota = d.estado === 'autorizado' ? `${d.medio}, ${fecha}, registró ${g.user.name}` : `retiro registrado por ${g.user.name}, ${fecha}`
-    await prisma.customer.update({
-      where: { id: c.id },
-      data: {
-        commPreferences: withConsent(c.commPreferences, 'promociones', d.estado, nota),
-        ...(d.estado === 'autorizado' ? { dataConsent: 'Sí', email } : {}),
-      },
+    await prisma.$transaction(async (tx) => {
+      await tx.customer.update({
+        where: { id: c.id },
+        data: {
+          commPreferences: withConsent(c.commPreferences, 'promociones', d.estado, nota),
+          ...(d.estado === 'autorizado' ? { dataConsent: 'Sí', email } : {}),
+        },
+      })
+      await recordConsent(tx, {
+        customerId: c.id, purpose: 'PROMOCIONES', status: d.estado === 'autorizado' ? 'OTORGADA' : 'REVOCADA',
+        channel: d.estado === 'autorizado' ? `Asesor: ${d.medio}` : 'Asesor (retiro)', evidence: d.soporte ?? null, recordedBy: { id: g.user.id, name: g.user.name },
+      })
     })
     await audit(g.user, d.estado === 'autorizado' ? 'AUTORIZACION_PROMOCIONES' : 'RETIRO_PROMOCIONES', 'Customer', c.id, {
       cliente: c.code, medio: d.medio ?? null, soporte: d.soporte ?? null, correoCambiado: Boolean(d.correo && d.correo !== c.email),

@@ -16,6 +16,7 @@ import { analyzeInteraction } from '@/lib/ai-inbox'
 import { launchOffer, processReminders, segmentDiscounts } from '@/lib/marketing'
 import { autoDiscount, offerActive } from '@/lib/marketing-rules'
 import { withConsent } from '@/lib/email-marketing-rules'
+import { recordConsent, requestMeta } from '@/lib/privacidad'
 import { MAX_CANTIDAD, MAX_LINEAS, detailHtml, detailText, linesSummary, mergeLines, splitByStock, type QuotedLine } from '@/lib/request-rules'
 
 export const dynamic = 'force-dynamic'
@@ -68,6 +69,7 @@ class FlowError extends Error {}
 export async function POST(req: Request) {
   const receivedAt = new Date()
   const ip = clientIp(req)
+  const meta = requestMeta(req)
   const rl = await sharedRateLimit(`solicitud:${ip}`, 5, 10 * 60_000)
   if (!rl.ok) return NextResponse.json({ error: `Demasiadas solicitudes. Intente de nuevo en ${Math.ceil(rl.retryAfterSec / 60)} min.` }, { status: 429 })
 
@@ -128,6 +130,12 @@ export async function POST(req: Request) {
             select: { id: true, code: true, name: true, type: true, commPreferences: true },
           })
         }
+
+        // Registro de autorizaciones (Ley 1581): fecha, finalidad, versión de la política, IP y navegador.
+        const consent = { customerId: customer.id, channel: 'Formulario web (solicitud de cotización)', ...meta, recordedBy: { name: d.nombre } }
+        await recordConsent(tx, { ...consent, purpose: 'TRATAMIENTO', status: 'OTORGADA', evidence: 'Casilla obligatoria de tratamiento de datos' })
+        await recordConsent(tx, { ...consent, purpose: 'SEGUIMIENTO', status: d.autorizaSeguimiento ? 'OTORGADA' : 'NEGADA', evidence: d.autorizaSeguimiento ? 'Casilla de seguimiento marcada' : 'Casilla de seguimiento sin marcar' })
+        if (d.autorizaPromociones) await recordConsent(tx, { ...consent, purpose: 'PROMOCIONES', status: 'OTORGADA', evidence: 'Casilla de promociones marcada' })
 
         const takeCode = () => nextSerial(tx, 'interaccion')
 
