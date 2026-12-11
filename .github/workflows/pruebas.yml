@@ -32,9 +32,56 @@ jobs:
       - run: yarn install --frozen-lockfile
       - name: Tipos (tsc)
         run: npx tsc --noEmit
-      - name: Pruebas (incluye concurrencia)
+      - name: Pruebas (incluye concurrencia y verificador de esquema)
         run: yarn test
       - name: Build de producción (falla con errores de tipos)
         run: yarn build
         env:
           AUTH_SECRET: solo-para-el-build-de-ci-0000000000
+
+  # Pruebas de punta a punta: navegador real (Playwright) contra la app compilada y un PostgreSQL desechable
+  # con el seed de demostración. Recorre ingreso, cotización, pedido, despacho, pago, compra y recepción.
+  # Configure este check («Pruebas / e2e») en Vercel → Settings → Deployment Checks para que producción
+  # no se publique si falla.
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: cs360_e2e
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      E2E_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/cs360_e2e
+      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/cs360_e2e
+      DIRECT_URL: postgresql://postgres:postgres@localhost:5432/cs360_e2e
+      AUTH_SECRET: solo-para-pruebas-e2e-de-ci-00000000000
+      E2E_PASSWORD: E2e-Demo-CI-2026!
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: yarn
+      - run: yarn install --frozen-lockfile
+      - name: Navegador de pruebas (Chromium)
+        run: npx playwright install --with-deps chromium
+      - name: Base desechable + seed + verificación de esquema
+        run: yarn e2e:preparar
+      - name: Build de producción
+        run: yarn build
+      - name: Pruebas de punta a punta
+        run: yarn e2e
+      - name: Reporte de Playwright (si falla)
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: |
+            playwright-report/
+            test-results/
+          retention-days: 7
