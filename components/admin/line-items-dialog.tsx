@@ -21,6 +21,12 @@ const cop = (n: number) => new Intl.NumberFormat('es-CO', { style: 'currency', c
 type Line = { key: string; productId: string; quantity: string; unitPrice: string; discountPct: string }
 const newLine = (): Line => ({ key: Math.random().toString(36).slice(2), productId: '', quantity: '1', unitPrice: '', discountPct: '0' })
 
+/** Línea precargada (p. ej. la orden de compra sugerida por el punto de reorden). */
+export type InitialLine = { productId: string; quantity: number; unitPrice?: number }
+
+/** Respuesta 409 que pide confirmar un riesgo (p. ej. cupo de crédito) antes de continuar. */
+export type ConfirmRequest = { campo: string; mensaje: string }
+
 export function LineItemsDialog({
   label,
   title,
@@ -31,6 +37,8 @@ export function LineItemsDialog({
   priceKind = 'price',
   taxRate = 19,
   checkStock = false,
+  initialLines,
+  initialHeader,
   submitLabel = 'Guardar',
   icon,
   variant = 'default',
@@ -46,6 +54,8 @@ export function LineItemsDialog({
   priceKind?: 'price' | 'cost'
   taxRate?: number
   checkStock?: boolean
+  initialLines?: InitialLine[]
+  initialHeader?: Record<string, string>
   submitLabel?: string
   icon?: React.ReactNode
   variant?: ButtonProps['variant']
@@ -56,14 +66,24 @@ export function LineItemsDialog({
   const [open, setOpen] = useState(false)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
-  const [lines, setLines] = useState<Line[]>([newLine()])
-  const [header, setHeader] = useState<Record<string, string>>({})
   const productMap = useMemo(() => new Map(products.map((p) => [p.id, p])), [products])
+  const startLines = (): Line[] =>
+    initialLines?.length
+      ? initialLines.map((l) => {
+          const p = productMap.get(l.productId)
+          const price = l.unitPrice ?? (p ? (priceKind === 'cost' ? (p.cost ?? p.price) : p.price) : 0)
+          return { ...newLine(), productId: l.productId, quantity: String(l.quantity), unitPrice: price ? String(price) : '' }
+        })
+      : [newLine()]
+  const [lines, setLines] = useState<Line[]>(startLines)
+  const [header, setHeader] = useState<Record<string, string>>(initialHeader ?? {})
+  const [confirm, setConfirm] = useState<ConfirmRequest | null>(null)
 
   function reset() {
-    setLines([newLine()])
-    setHeader({})
+    setLines(startLines())
+    setHeader(initialHeader ?? {})
     setError('')
+    setConfirm(null)
   }
 
   function setLine(key: string, patch: Partial<Line>) {
@@ -125,11 +145,16 @@ export function LineItemsDialog({
       const v = String(header[f.name] ?? '').trim()
       if (v) payload[f.name] = v
     }
+    if (confirm) payload[confirm.campo] = true
     setLoading(true)
     try {
       const res = await fetch(endpoint, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) })
-      const data = (await res.json().catch(() => ({}))) as { error?: string; message?: string }
+      const data = (await res.json().catch(() => ({}))) as { error?: string; message?: string; confirmar?: ConfirmRequest }
       if (!res.ok) {
+        if (res.status === 409 && data?.confirmar && !confirm) {
+          setConfirm(data.confirmar)
+          return
+        }
         setError(data?.error ?? 'No fue posible completar la acción.')
         return
       }
@@ -225,6 +250,11 @@ export function LineItemsDialog({
             <div className="mt-1 flex justify-between border-t border-border/60 pt-1 font-semibold"><span>Total</span><span>{cop(totals.total)}</span></div>
           </div>
 
+          {confirm && (
+            <div className="flex items-start gap-2 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2.5 text-sm text-amber-900 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-200" role="alert">
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" /><span>{confirm.mensaje}</span>
+            </div>
+          )}
           {error && (
             <div className="flex items-start gap-2 rounded-lg bg-destructive/10 px-3 py-2.5 text-sm text-destructive" role="alert">
               <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" /><span>{error}</span>
@@ -232,7 +262,7 @@ export function LineItemsDialog({
           )}
           <DialogFooter className="gap-2 sm:gap-0">
             <Button type="button" variant="outline" onClick={() => setOpen(false)} disabled={loading}>Cancelar</Button>
-            <Button type="submit" loading={loading} className="bg-navy text-white hover:bg-navy-800 dark:bg-electric dark:hover:bg-electric-dark">{submitLabel}</Button>
+            <Button type="submit" loading={loading} className="bg-navy text-white hover:bg-navy-800 dark:bg-electric dark:hover:bg-electric-dark">{confirm ? 'Confirmar y continuar' : submitLabel}</Button>
           </DialogFooter>
         </form>
       </DialogContent>

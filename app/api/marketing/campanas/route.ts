@@ -2,7 +2,8 @@ import { NextResponse } from 'next/server'
 import { z } from 'zod'
 import { prisma } from '@/lib/db'
 import { apiGuard, audit } from '@/lib/authz'
-import { nextCode, optDate, optText, parseBody, reqText, serverError, withCodeRetry } from '@/lib/api'
+import { optDate, optText, parseBody, reqText, serverError } from '@/lib/api'
+import { createWithSerial } from '@/lib/consecutivos'
 import { CAMPAIGN_CHANNELS, CAMPAIGN_TYPES } from '@/lib/catalogs'
 
 export const dynamic = 'force-dynamic'
@@ -42,10 +43,8 @@ export async function POST(req: Request) {
       const clash = await prisma.campaign.findFirst({ where: { OR: [{ utmCampaign: d.codigoEnlace }, { code: d.codigoEnlace }] }, select: { code: true } })
       if (clash) return NextResponse.json({ error: `El código ${d.codigoEnlace} ya lo usa la campaña ${clash.code}.` }, { status: 409 })
     }
-    const created = await withCodeRetry(async () => {
-      const codes = await prisma.campaign.findMany({ select: { code: true } })
-      const code = nextCode(codes.map((c) => c.code), 'CMP-', 2)
-      return prisma.campaign.create({
+    const created = await createWithSerial('campana', async (code, tx) => {
+      return tx.campaign.create({
         data: {
           code, name: d.name, channel: d.channel, type: d.type, startDate: d.startDate as Date, endDate: d.endDate ?? null,
           objective: d.objective ?? null, investment: d.investment, utmCampaign: d.codigoEnlace ?? null,

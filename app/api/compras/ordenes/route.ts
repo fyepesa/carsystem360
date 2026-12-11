@@ -2,7 +2,8 @@ import { NextResponse } from 'next/server'
 import { z } from 'zod'
 import { prisma } from '@/lib/db'
 import { apiGuard, audit } from '@/lib/authz'
-import { badRequest, nextCode, optText, parseBody, reqText, serverError, withCodeRetry } from '@/lib/api'
+import { badRequest, optText, parseBody, reqText, serverError, withCodeRetry } from '@/lib/api'
+import { nextSerial } from '@/lib/consecutivos'
 import { computeLines, itemsSchema } from '@/lib/pricing'
 
 export const dynamic = 'force-dynamic'
@@ -30,8 +31,7 @@ export async function POST(req: Request) {
       prisma.$transaction(async (tx) => {
         const computed = await computeLines(tx, d.items, { mode: 'purchase' })
         if ('error' in computed) throw new PoError(computed.error)
-        const codes = await tx.purchaseOrder.findMany({ select: { number: true } })
-        const number = nextCode(codes.map((o) => o.number), 'OC-', 4)
+        const number = await nextSerial(tx, 'compra')
         return tx.purchaseOrder.create({
           data: {
             number, supplierId: supplier.id, status: 'ENVIADA', notes: d.notes ?? null, total: computed.total, createdById: g.user.id,

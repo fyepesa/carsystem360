@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server'
 import { z } from 'zod'
 import { prisma } from '@/lib/db'
 import { apiGuard, audit } from '@/lib/authz'
+import { alertReorder } from '@/lib/reorden'
 import { badRequest, optText, parseBody, reqText, serverError } from '@/lib/api'
 
 export const dynamic = 'force-dynamic'
@@ -64,6 +65,7 @@ export async function POST(req: Request) {
       stockDespues: result.onHand,
       movimientoId: result.movement.id,
     })
+    if (d.type === 'SALIDA') await alertReorder([result.product.id])
     const label = d.type === 'SALIDA' ? 'Salida' : d.type === 'ENTRADA' ? 'Entrada' : 'Devolución'
     return NextResponse.json(
       { message: `${label} de ${d.quantity} u. registrada en ${result.product.sku}. Stock actual: ${result.onHand}.` },

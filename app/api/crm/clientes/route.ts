@@ -2,7 +2,8 @@ import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { prisma } from '@/lib/db';
 import { apiGuard, audit } from '@/lib/authz';
-import { badRequest, nextCode, optText, parseBody, reqText, serverError, withCodeRetry } from '@/lib/api';
+import { badRequest, optText, parseBody, reqText, serverError } from '@/lib/api';
+import { createWithSerial } from '@/lib/consecutivos';
 import { CONSENT, CUSTOMER_CHANNELS, PAYMENT_TERMS } from '@/lib/catalogs';
 
 export const dynamic = 'force-dynamic';
@@ -52,10 +53,8 @@ export async function POST(req: Request) {
     if (dup) return badRequest(`Ya existe un cliente con esos datos: ${dup.code} · ${dup.name}. Revise antes de crear un duplicado.`, 409);
 
     const creditDays = d.paymentTerms === 'Crédito 15 días' ? 15 : d.paymentTerms === 'Crédito 30 días' ? 30 : null;
-    const customer = await withCodeRetry(async () => {
-      const codes = await prisma.customer.findMany({ select: { code: true } });
-      const code = nextCode(codes.map((c) => c.code), 'C', 3);
-      return prisma.customer.create({
+    const customer = await createWithSerial('cliente', async (code, tx) => {
+      return tx.customer.create({
         data: {
           code,
           name: d.name,

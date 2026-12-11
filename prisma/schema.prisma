@@ -689,6 +689,8 @@ model OrderItem {
   unitPrice         Decimal  @db.Decimal(14, 2)
   discountPct       Decimal  @default(0) @db.Decimal(5, 2)
   lineTotal         Decimal  @db.Decimal(14, 2)
+  // Costo unitario del producto en el momento de la venta (margen real en BI). Null = sin costo registrado.
+  unitCost          Decimal? @db.Decimal(14, 2)
   quantityDelivered Int      @default(0)
   quantityReturned  Int      @default(0)
   createdAt         DateTime @default(now())

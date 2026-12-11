@@ -113,6 +113,7 @@ export const PERMISSIONS = {
   'orders.prepare': { module: 'Ventas y pedidos', description: 'Preparar y despachar pedidos (salida de bodega)' },
   'orders.cancel': { module: 'Ventas y pedidos', description: 'Cancelar pedidos y liberar reservas' },
   'payments.register': { module: 'Ventas y pedidos', description: 'Registrar pagos' },
+  'credit.manage': { module: 'Ventas y pedidos', description: 'Definir cupo y plazo de crédito de los clientes' },
 
   'logistics.view': { module: 'Entregas y logística', description: 'Ver rutas y entregas' },
   'logistics.manage': { module: 'Entregas y logística', description: 'Gestionar rutas y entregas' },
@@ -163,7 +164,7 @@ export const ROLE_PERMISSIONS: Record<RoleCode, PermissionCode[]> = {
     'catalog.view', 'catalog.price',
     'inventory.view', 'inventory.adjust_approve',
     'quotes.view', 'quotes.view_all', 'quotes.approve_discount',
-    'orders.view', 'orders.view_all', 'orders.cancel',
+    'orders.view', 'orders.view_all', 'orders.cancel', 'credit.manage',
     'logistics.view', 'comms.view', 'marketing.view', 'marketing.rfm', 'pricing.promotions', 'pqr.view', 'purchasing.view',
     'bi.view', 'kpi.goals', 'ai.view', 'ai.use',
     'users.view', 'settings.view', 'audit.view',

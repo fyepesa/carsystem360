@@ -34,3 +34,7 @@ jobs:
         run: npx tsc --noEmit
       - name: Pruebas (incluye concurrencia)
         run: yarn test
+      - name: Build de producción (falla con errores de tipos)
+        run: yarn build
+        env:
+          AUTH_SECRET: solo-para-el-build-de-ci-0000000000

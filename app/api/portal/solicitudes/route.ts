@@ -2,8 +2,10 @@ import { NextResponse } from 'next/server'
 import { z } from 'zod'
 import { prisma } from '@/lib/db'
 import { apiGuard, audit } from '@/lib/authz'
-import { badRequest, nextCode, parseBody, reqText, serverError, withCodeRetry } from '@/lib/api'
+import { badRequest, parseBody, reqText, serverError } from '@/lib/api'
+import { createWithSerial } from '@/lib/consecutivos'
 import { PQR_TYPES } from '@/lib/catalogs'
+import { sharedRateLimit } from '@/lib/rate-limit'
 
 export const dynamic = 'force-dynamic'
 
@@ -21,6 +23,9 @@ export async function POST(req: Request) {
   const g = await apiGuard('portal.own')
   if (!g.ok) return g.response
   if (!g.user.customerId) return badRequest('Su cuenta no está vinculada a una ficha de cliente.', 403)
+  // 10 solicitudes por hora por cliente: evita que una cuenta del portal llene la bandeja de Atención.
+  const rl = await sharedRateLimit(`portal:${g.user.id}`, 10, 60 * 60_000)
+  if (!rl.ok) return badRequest(`Ha enviado muchas solicitudes seguidas. Intente de nuevo en ${Math.ceil(rl.retryAfterSec / 60)} min.`, 429)
   const body = await parseBody(req, schema)
   if (!body.ok) return body.response
   const d = body.data
@@ -31,11 +36,10 @@ export async function POST(req: Request) {
     const now = new Date()
 
     if (d.kind === 'COTIZACION') {
-      const created = await withCodeRetry(async () => {
-        const codes = await prisma.interaction.findMany({ select: { code: true } })
-        return prisma.interaction.create({
+      const created = await createWithSerial('interaccion', async (code, tx) => {
+        return tx.interaction.create({
           data: {
-            code: nextCode(codes.map((c) => c.code), 'I', 4), occurredAt: now, channel: 'Portal web', reason: 'Solicitud de cotización',
+            code, occurredAt: now, channel: 'Portal web', reason: 'Solicitud de cotización',
             customerId: customer.id, status: 'ABIERTA', notes: d.description, sourceFile: 'portal',
           },
           select: { id: true, code: true },
@@ -45,11 +49,10 @@ export async function POST(req: Request) {
       return NextResponse.json({ message: `Solicitud ${created.code} enviada. Un asesor le responderá por su canal preferido.` }, { status: 201 })
     }
 
-    const created = await withCodeRetry(async () => {
-      const codes = await prisma.customerRequest.findMany({ select: { code: true } })
-      return prisma.customerRequest.create({
+    const created = await createWithSerial('pqr', async (code, tx) => {
+      return tx.customerRequest.create({
         data: {
-          code: nextCode(codes.map((c) => c.code), 'PQR-', 2), date: now, customerId: customer.id, type: d.type, channel: 'Portal web',
+          code, date: now, customerId: customer.id, type: d.type, channel: 'Portal web',
           priority: 'MEDIA', description: d.description, status: 'ABIERTA', dueDate: new Date(now.getTime() + 15 * 86400000), sourceFile: 'portal',
         },
         select: { id: true, code: true },

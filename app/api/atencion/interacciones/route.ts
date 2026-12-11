@@ -1,8 +1,8 @@
 import { NextResponse } from 'next/server'
 import { z } from 'zod'
-import { prisma } from '@/lib/db'
 import { apiGuard, audit } from '@/lib/authz'
-import { badRequest, nextCode, optText, parseBody, reqText, serverError, withCodeRetry } from '@/lib/api'
+import { badRequest, optText, parseBody, reqText, serverError } from '@/lib/api'
+import { createWithSerial } from '@/lib/consecutivos'
 import { CONTACT_ORIGINS, INTERACTION_CHANNELS, INTERACTION_REASONS } from '@/lib/catalogs'
 import { customerInScope, ownEmployeeCode } from '@/lib/scope'
 
@@ -33,10 +33,8 @@ export async function POST(req: Request) {
       if (!customer) return badRequest('El cliente seleccionado no existe o no está asignado a usted.', 403)
     }
     const advisorCode = await ownEmployeeCode(g.user)
-    const created = await withCodeRetry(async () => {
-      const codes = await prisma.interaction.findMany({ select: { code: true } })
-      const code = nextCode(codes.map((c) => c.code), 'I', 4)
-      return prisma.interaction.create({
+    const created = await createWithSerial('interaccion', async (code, tx) => {
+      return tx.interaction.create({
         data: {
           code,
           occurredAt: new Date(),

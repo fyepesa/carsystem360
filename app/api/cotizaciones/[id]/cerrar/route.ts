@@ -7,11 +7,13 @@ import { hasPermission } from '@/lib/rbac'
 import { ownEmployeeCode } from '@/lib/scope'
 import { LOSS_REASONS } from '@/lib/catalogs'
 import { QuoteFlowError, convertQuotation } from '@/lib/quote-close'
+import { alertReorder } from '@/lib/reorden'
+import { CreditWarning, creditResponseBody } from '@/lib/credito'
 
 export const dynamic = 'force-dynamic'
 
 const schema = z.discriminatedUnion('resultado', [
-  z.object({ resultado: z.literal('GANADA'), nota: optText(300) }),
+  z.object({ resultado: z.literal('GANADA'), nota: optText(300), confirmarCredito: z.boolean().optional() }),
   z.object({
     resultado: z.literal('PERDIDA'),
     motivo: z.enum(LOSS_REASONS, { error: 'Seleccione el motivo de pérdida: es obligatorio para cerrar.' }),
@@ -58,11 +60,14 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
       const open = await tx.quotation.updateMany({ where: { id, status: { notIn: [...CLOSED] as never } }, data: { status: 'ACEPTADA', ...assign } })
       if (open.count === 0) throw new QuoteFlowError('La cotización ya fue cerrada por otro usuario. Actualice la página.')
       await tx.quotationStatusHistory.create({ data: { quotationId: id, fromStatus: q.status as never, toStatus: 'ACEPTADA', note: `Ganada${d.nota ? `: ${d.nota}` : ''}`, userId: g.user.id, userName: g.user.name } })
-      return convertQuotation(tx, id, g.user, 'ACEPTADA')
+      return convertQuotation(tx, id, g.user, 'ACEPTADA', { confirmarCredito: d.confirmarCredito === true })
     })
     await audit(g.user, 'CERRAR_COTIZACION_GANADA', 'Order', order.id, { cotizacion: q.number, pedido: order.number })
+    if (order.credit?.warning) await audit(g.user, 'VENTA_CON_RIESGO_CREDITO', 'Order', order.id, { numero: order.number, saldo: order.credit.balance, cupo: order.credit.limit, vencido: order.credit.overdueAmount })
+    await alertReorder(order.productIds)
     return NextResponse.json({ message: `Venta cerrada: pedido ${order.number} generado y stock reservado.` }, { status: 201 })
   } catch (e) {
+    if (e instanceof CreditWarning) return NextResponse.json(creditResponseBody(e), { status: 409 })
     if (e instanceof QuoteFlowError) return badRequest(e.message, 409)
     return serverError('Error cerrando cotización', e)
   }

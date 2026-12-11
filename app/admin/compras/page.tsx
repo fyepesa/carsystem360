@@ -1,4 +1,5 @@
 import type { Metadata } from 'next'
+import Link from 'next/link'
 import { requireStaff } from '@/lib/authz'
 import { prisma } from '@/lib/db'
 import { hasPermission } from '@/lib/rbac'
@@ -7,6 +8,8 @@ import { ActionDialog } from '@/components/admin/action-dialog'
 import { LineItemsDialog } from '@/components/admin/line-items-dialog'
 import { DataTable, LoadError, ModuleHeader, Pill, RoleActions } from '@/components/admin/module-ui'
 import type { PillTone } from '@/components/admin/module-ui'
+import { ReordenTab } from '@/components/admin/compras/reorden-tab'
+import { countReorder } from '@/lib/reorden'
 
 export const dynamic = 'force-dynamic'
 export const metadata: Metadata = { title: 'Proveedores y Compras' }
@@ -18,8 +21,10 @@ const STATUS: Record<string, { label: string; tone: PillTone }> = {
   CANCELADA: { label: 'Cancelada', tone: 'red' },
 }
 
-export default async function ComprasPage() {
+export default async function ComprasPage({ searchParams }: { searchParams: Promise<{ vista?: string }> }) {
   const user = await requireStaff('purchasing.view', '/admin/compras')
+  const { vista } = await searchParams
+  const tab = vista === 'reorden' ? 'reorden' : 'ordenes'
   const canManage = hasPermission(user.role, 'purchasing.manage')
   const canReceive = canManage || hasPermission(user.role, 'inventory.move')
 
@@ -27,6 +32,7 @@ export default async function ComprasPage() {
   let suppliers: Awaited<ReturnType<typeof loadSuppliers>> = []
   let productList: { id: string; sku: string; name: string; price: number; cost?: number }[] = []
   let failed = false
+  let reorderCount = 0
 
   async function loadOrders() {
     return prisma.purchaseOrder.findMany({
@@ -45,12 +51,14 @@ export default async function ComprasPage() {
     })
   }
   try {
-    const [o, s, prods] = await Promise.all([
+    const [o, s, rc, prods] = await Promise.all([
       loadOrders(),
       loadSuppliers(),
+      countReorder().catch(() => 0),
       prisma.product.findMany({ where: { deletedAt: null, active: true }, orderBy: { name: 'asc' }, select: { id: true, sku: true, name: true, price: true, cost: true } }),
     ])
     orders = o
+    reorderCount = rc
     suppliers = s
     productList = prods.map((p) => ({ id: p.id, sku: p.sku, name: p.name, price: Number(p.price), cost: p.cost != null ? Number(p.cost) : undefined }))
   } catch (e) {
@@ -60,6 +68,10 @@ export default async function ComprasPage() {
 
   const supplierOpts = suppliers.filter((s) => s.active).map((s) => ({ value: s.id, label: s.name }))
   const openOrders = orders.filter((o) => ['BORRADOR', 'ENVIADA'].includes(o.status))
+  const tabs = [
+    { id: 'ordenes', label: 'Órdenes y proveedores' },
+    { id: 'reorden', label: `Reorden${reorderCount ? ` (${reorderCount})` : ''}` },
+  ]
 
   return (
     <div className="mx-auto max-w-6xl space-y-6 px-4 py-6 sm:px-6 lg:px-8">
@@ -104,7 +116,21 @@ export default async function ComprasPage() {
         { label: 'Recibir mercancía', allowed: canReceive },
         { label: 'Cancelar órdenes', allowed: canManage },
       ]} />
-      {failed ? (
+      <nav aria-label="Vistas" className="flex flex-wrap gap-2">
+        {tabs.map((t) => (
+          <Link
+            key={t.id}
+            href={t.id === tabs[0].id ? '/admin/compras' : `/admin/compras?vista=${t.id}`}
+            aria-current={tab === t.id ? 'page' : undefined}
+            className={`rounded-full border px-4 py-1.5 text-sm font-medium transition ${tab === t.id ? 'border-transparent bg-primary text-primary-foreground' : 'bg-background hover:bg-muted'}`}
+          >
+            {t.label}
+          </Link>
+        ))}
+      </nav>
+      {tab === 'reorden' && !failed ? (
+        <ReordenTab canManage={canManage} products={productList} />
+      ) : failed ? (
         <LoadError what="compras" />
       ) : (
         <>

@@ -63,6 +63,8 @@ export function ActionDialog({
   const [open, setOpen] = useState(false)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
+  // Respuesta 409 con «confirmar»: el servidor pide aceptar un riesgo (p. ej. cupo de crédito) antes de seguir.
+  const [confirm, setConfirm] = useState<{ campo: string; mensaje: string } | null>(null)
   const Icon = ICONS[icon] ?? Plus
 
   async function onSubmit(e: React.FormEvent<HTMLFormElement>) {
@@ -78,6 +80,7 @@ export function ActionDialog({
       }
       if (v) payload[f.name] = v
     }
+    if (confirm) payload[confirm.campo] = true
     setLoading(true)
     try {
       const res = await fetch(endpoint, {
@@ -85,12 +88,17 @@ export function ActionDialog({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
       })
-      const data = (await res.json().catch(() => ({}))) as { error?: string; message?: string }
+      const data = (await res.json().catch(() => ({}))) as { error?: string; message?: string; confirmar?: { campo: string; mensaje: string } }
       if (!res.ok) {
+        if (res.status === 409 && data?.confirmar && !confirm) {
+          setConfirm(data.confirmar)
+          return
+        }
         setError(data?.error ?? 'No fue posible completar la acción.')
         return
       }
       toast.success(data?.message ?? successMessage ?? 'Acción registrada correctamente.')
+      setConfirm(null)
       setOpen(false)
       router.refresh()
     } catch (err) {
@@ -106,7 +114,10 @@ export function ActionDialog({
       open={open}
       onOpenChange={(o) => {
         setOpen(o)
-        if (!o) setError('')
+        if (!o) {
+          setError('')
+          setConfirm(null)
+        }
       }}
     >
       <DialogTrigger asChild>
@@ -160,6 +171,12 @@ export function ActionDialog({
               })}
             </div>
           )}
+          {confirm && (
+            <div className="flex items-start gap-2 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2.5 text-sm text-amber-900 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-200" role="alert">
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+              <span>{confirm.mensaje}</span>
+            </div>
+          )}
           {error && (
             <div className="flex items-start gap-2 rounded-lg bg-destructive/10 px-3 py-2.5 text-sm text-destructive" role="alert">
               <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
@@ -171,7 +188,7 @@ export function ActionDialog({
               Cancelar
             </Button>
             <Button type="submit" loading={loading} className="bg-navy text-white hover:bg-navy-800 dark:bg-electric dark:hover:bg-electric-dark">
-              {submitLabel}
+              {confirm ? 'Confirmar y continuar' : submitLabel}
             </Button>
           </DialogFooter>
         </form>
