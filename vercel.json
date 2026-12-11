@@ -12,6 +12,12 @@
       "timezone": "America/Bogota",
       "path": "/api/marketing/alertas",
       "requestMethod": "GET"
+    },
+    "monitoreo-errores": {
+      "schedule": "5 * * * *",
+      "timezone": "America/Bogota",
+      "path": "/api/monitoreo/revisar",
+      "requestMethod": "GET"
     }
   }
 }

@@ -22,6 +22,7 @@ export const SETTING_RULES: Record<string, Rule> = {
   'email.reserva_transaccional': { label: 'Correos diarios reservados para cotizaciones y respuestas (Resend)', check: intRange(0, 500, 'correos') },
   'correo.asesores': { label: 'Correos de los asesores (avisos de solicitudes sin existencias)', check: recipientsError },
   'correo.marketing': { label: 'Correos del equipo de marketing (alertas de ROAS)', check: recipientsError },
+  'correo.alertas': { label: 'Correos que reciben las alertas de errores y respaldos', check: recipientsError },
   'privacidad.correo': { label: 'Correo para solicitudes de datos personales (política de tratamiento)', check: (v) => (/^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i.test(v.trim()) && v.length <= 120 ? null : 'Escriba un correo válido.') },
   moneda: { label: 'Moneda', check: (v) => (/^[A-Z]{3}$/.test(v) ? null : 'Use el código ISO de 3 letras, p. ej. COP.') },
 }

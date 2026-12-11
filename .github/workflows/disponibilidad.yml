@@ -1,0 +1,29 @@
+# Disponibilidad: consulta /api/salud de producción cada 2 horas. Si la aplicación o la base no responden
+# en tres intentos, el flujo falla y GitHub envía un correo (Settings → Notifications → Actions).
+# También mantiene activa la base del plan gratuito de Supabase, que se pausa tras 7 días sin uso.
+# URL: variable del repositorio APP_URL (Settings → Secrets and variables → Actions → Variables) o la de producción.
+name: Disponibilidad
+on:
+  schedule:
+    - cron: '17 */2 * * *'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  salud:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Consultar /api/salud
+        env:
+          APP_URL: ${{ vars.APP_URL || 'https://carsystem360.vercel.app' }}
+        run: |
+          for i in 1 2 3; do
+            CODIGO=$(curl -s -o salud.json -w '%{http_code}' --max-time 20 "${APP_URL%/}/api/salud" || echo 000)
+            echo "Intento $i: HTTP $CODIGO $(cat salud.json 2>/dev/null)"
+            [ "$CODIGO" = "200" ] && { echo "### ✔ Producción disponible: $(cat salud.json)" >> "$GITHUB_STEP_SUMMARY"; exit 0; }
+            sleep 30
+          done
+          echo "### ✖ Producción no responde (HTTP $CODIGO)" >> "$GITHUB_STEP_SUMMARY"
+          echo "::error::CarSystem360 no responde en ${APP_URL}/api/salud (HTTP $CODIGO)"
+          exit 1
