@@ -1,5 +1,5 @@
 // Utilidades compartidas para las rutas API de acciones (validación, códigos consecutivos, errores).
-import { NextResponse } from 'next/server';
+import { NextResponse, after } from 'next/server';
 import { z } from 'zod';
 import { Prisma } from '@prisma/client';
 
@@ -91,5 +91,15 @@ export async function withCodeRetry<T>(fn: () => Promise<T>, attempts = 3): Prom
 
 export function serverError(context: string, e: unknown) {
   console.error(context, e);
+  // Monitoreo: guarda el error (sin datos personales) después de responder. Fuera de una petición
+  // (pruebas, scripts) after() no está disponible y solo queda el console.error.
+  try {
+    after(async () => {
+      const { registrarError } = await import('@/lib/monitoreo');
+      await registrarError(context, e);
+    });
+  } catch {
+    /* sin contexto de petición */
+  }
   return NextResponse.json({ error: 'No fue posible completar la acción. Intente nuevamente.' }, { status: 500 });
 }

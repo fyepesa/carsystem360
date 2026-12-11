@@ -1,0 +1,98 @@
+# Respaldo diario de Supabase + simulacro de restauración en un PostgreSQL 17 desechable del runner.
+# Nunca escribe en Supabase: solo lee (pg_dump y conteos) y restaura en la base local del runner.
+# Secretos del repositorio (Settings → Secrets and variables → Actions):
+#   SUPABASE_RESPALDO_URL  obligatorio: cadena de conexión de SESIÓN de Supabase (pooler, puerto 5432).
+#   RESPALDO_CLAVE         opcional: si existe, el .dump se cifra (GPG AES-256) y se guarda 7 días como artefacto.
+#   APP_URL, CRON_SECRET   opcionales: si existen, el resultado se informa a CarSystem360 (Configuración → Monitoreo)
+#                          y un fallo dispara correo y aviso en la campana. Sin ellos, GitHub avisa por correo al fallar.
+name: Respaldo diario
+on:
+  schedule:
+    - cron: '0 7 * * *' # 2:00 a. m. en Colombia
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/respaldo.yml
+      - scripts/respaldo.sh
+      - scripts/restaurar.sh
+      - scripts/simulacro-restauracion.sh
+permissions:
+  contents: read
+concurrency:
+  group: respaldo
+  cancel-in-progress: false
+jobs:
+  respaldo:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: restauracion
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      ORIGEN_URL: ${{ secrets.SUPABASE_RESPALDO_URL }}
+      DESTINO_URL: postgresql://postgres:postgres@localhost:5432/restauracion
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verificar configuración
+        id: cfg
+        run: |
+          if [ -z "$ORIGEN_URL" ]; then
+            echo "::warning::Falta el secreto SUPABASE_RESPALDO_URL; no se puede respaldar."
+            echo "listo=no" >> "$GITHUB_OUTPUT"
+            [ "${{ github.event_name }}" = "pull_request" ] && exit 0 || exit 1
+          fi
+          echo "listo=si" >> "$GITHUB_OUTPUT"
+      - name: Cliente PostgreSQL 17 (igual a Supabase)
+        if: steps.cfg.outputs.listo == 'si'
+        run: |
+          sudo apt-get install -y -q postgresql-common > /dev/null
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y > /dev/null
+          sudo apt-get install -y -q postgresql-client-17 > /dev/null
+          echo "/usr/lib/postgresql/17/bin" >> "$GITHUB_PATH"
+      - name: Respaldo, restauración y comparación
+        if: steps.cfg.outputs.listo == 'si'
+        run: |
+          pg_dump --version
+          scripts/simulacro-restauracion.sh respaldos
+      - name: Resumen
+        if: always() && steps.cfg.outputs.listo == 'si'
+        run: |
+          [ -f respaldos/resumen.md ] && cat respaldos/resumen.md >> "$GITHUB_STEP_SUMMARY" || echo "No se generó el resumen." >> "$GITHUB_STEP_SUMMARY"
+      - name: Cifrar el respaldo
+        id: cifrado
+        if: success() && steps.cfg.outputs.listo == 'si' && github.event_name != 'pull_request'
+        env:
+          RESPALDO_CLAVE: ${{ secrets.RESPALDO_CLAVE }}
+        run: |
+          if [ -z "$RESPALDO_CLAVE" ]; then echo "guardar=no" >> "$GITHUB_OUTPUT"; echo "Sin RESPALDO_CLAVE: el respaldo se verificó pero no se guarda."; exit 0; fi
+          mkdir -p cifrado
+          for f in respaldos/carsystem360-*.dump; do
+            gpg --batch --yes --pinentry-mode loopback --passphrase-fd 0 --symmetric --cipher-algo AES256 -o "cifrado/$(basename "$f").gpg" "$f" <<< "$RESPALDO_CLAVE"
+            cp "$f.sha256" cifrado/
+          done
+          echo "guardar=si" >> "$GITHUB_OUTPUT"
+      - name: Guardar respaldo cifrado (7 días)
+        if: steps.cifrado.outputs.guardar == 'si'
+        uses: actions/upload-artifact@v4
+        with:
+          name: respaldo-${{ github.run_id }}
+          path: cifrado/
+          retention-days: 7
+          if-no-files-found: error
+      - name: Informar a CarSystem360
+        if: always() && steps.cfg.outputs.listo != '' && github.event_name != 'pull_request'
+        env:
+          APP_URL: ${{ secrets.APP_URL }}
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+          EJECUCION: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          if [ -z "$APP_URL" ] || [ -z "$CRON_SECRET" ]; then echo "Sin APP_URL/CRON_SECRET: no se informa a la aplicación."; exit 0; fi
+          if [ -f respaldos/resultado.json ]; then BODY=$(cat respaldos/resultado.json); else BODY='{"estado":"FALLIDO","detalle":"El flujo se detuvo antes de verificar el respaldo."}'; fi
+          BODY=$(printf '%s' "$BODY" | python3 -c 'import json,os,sys; d=json.load(sys.stdin); d["ejecucion"]=os.environ["EJECUCION"]; print(json.dumps(d))')
+          curl -fsS --max-time 30 -X POST "${APP_URL%/}/api/monitoreo/respaldo" -H "Authorization: Bearer $CRON_SECRET" -H 'Content-Type: application/json' -d "$BODY"

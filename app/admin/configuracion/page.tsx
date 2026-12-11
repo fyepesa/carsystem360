@@ -8,6 +8,7 @@ import { SETTING_RULES } from '@/lib/settings'
 import { ActionDialog } from '@/components/admin/action-dialog'
 import { DataTable, LoadError, ModuleHeader, Pill, RoleActions } from '@/components/admin/module-ui'
 import type { PillTone } from '@/components/admin/module-ui'
+import { MonitoreoTab } from '@/components/admin/configuracion/monitoreo-tab'
 
 export const dynamic = 'force-dynamic'
 export const metadata: Metadata = { title: 'Configuración y Auditoría' }
@@ -23,11 +24,12 @@ function detailText(details: unknown): string {
     .slice(0, 160)
 }
 
-export default async function ConfiguracionPage({ searchParams }: { searchParams: Promise<{ entidad?: string }> }) {
+export default async function ConfiguracionPage({ searchParams }: { searchParams: Promise<{ entidad?: string; vista?: string }> }) {
   const user = await requireStaff('settings.view', '/admin/configuracion')
   const canManage = hasPermission(user.role, 'settings.manage')
   const canAudit = hasPermission(user.role, 'audit.view')
-  const { entidad } = await searchParams
+  const { entidad, vista } = await searchParams
+  const tab = vista === 'monitoreo' && canAudit ? 'monitoreo' : 'parametros'
   const entityFilter = entidad && /^[A-Za-z]{2,40}$/.test(entidad) ? entidad : undefined
 
   let settings: Awaited<ReturnType<typeof prisma.systemSetting.findMany>> = []
@@ -35,7 +37,7 @@ export default async function ConfiguracionPage({ searchParams }: { searchParams
   let entities: string[] = []
   let batches: Awaited<ReturnType<typeof prisma.importBatch.findMany>> = []
   let failed = false
-  try {
+  if (tab === 'parametros') try {
     const [s, l, e, b] = await Promise.all([
       prisma.systemSetting.findMany({ where: { NOT: { key: { startsWith: 'rbac.' } } }, orderBy: { key: 'asc' } }),
       canAudit
@@ -63,7 +65,7 @@ export default async function ConfiguracionPage({ searchParams }: { searchParams
       <ModuleHeader
         icon="Settings"
         title="Configuración y Auditoría"
-        description="Parámetros generales del sistema, bitácora de acciones de los usuarios e historial de importaciones de datos."
+        description="Parámetros generales del sistema, bitácora de acciones de los usuarios, importaciones de datos, monitoreo de errores y respaldos."
         actions={
           canManage ? (
             <ActionDialog label="Nuevo parámetro" title="Nuevo parámetro del sistema" endpoint="/api/configuracion" submitLabel="Crear parámetro"
@@ -80,7 +82,23 @@ export default async function ConfiguracionPage({ searchParams }: { searchParams
         { label: 'Editar parámetros', allowed: canManage },
         { label: 'Ver auditoría', allowed: canAudit },
       ]} />
-      {failed ? (
+      {canAudit && (
+        <nav aria-label="Vistas" className="flex flex-wrap gap-2">
+          {[{ id: 'parametros', label: 'Parámetros y auditoría' }, { id: 'monitoreo', label: 'Monitoreo y respaldos' }].map((t) => (
+            <Link
+              key={t.id}
+              href={t.id === 'parametros' ? '/admin/configuracion' : `/admin/configuracion?vista=${t.id}`}
+              aria-current={tab === t.id ? 'page' : undefined}
+              className={`rounded-full border px-4 py-1.5 text-sm font-medium transition ${tab === t.id ? 'border-transparent bg-primary text-primary-foreground' : 'bg-background hover:bg-muted'}`}
+            >
+              {t.label}
+            </Link>
+          ))}
+        </nav>
+      )}
+      {tab === 'monitoreo' ? (
+        <MonitoreoTab canManage={canManage} />
+      ) : failed ? (
         <LoadError what="la configuración" />
       ) : (
         <>
