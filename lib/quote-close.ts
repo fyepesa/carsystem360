@@ -12,7 +12,7 @@ type Actor = { id: string; name: string }
  * Crea el pedido CONFIRMADO, reserva el stock de cada línea (las existencias disponibles bajan de inmediato)
  * y deja la cotización CONVERTIDA. Debe ejecutarse dentro de una transacción.
  */
-export async function convertQuotation(tx: Prisma.TransactionClient, quotationId: string, actor: Actor, fromStatus: 'ACEPTADA', opts: { confirmarCredito?: boolean } = {}) {
+export async function convertQuotation(tx: Prisma.TransactionClient, quotationId: string, actor: Actor, fromStatus: 'ACEPTADA', opts: { confirmarCredito?: boolean; warehouseId?: string | null } = {}) {
   const q = await tx.quotation.findUnique({
     where: { id: quotationId },
     select: {
@@ -49,7 +49,7 @@ export async function convertQuotation(tx: Prisma.TransactionClient, quotationId
     select: { id: true, number: true, items: { select: { id: true, productId: true, quantity: true } } },
   })
   try {
-    await reserveOrderItems(tx, order, actor)
+    await reserveOrderItems(tx, order, actor, opts.warehouseId)
   } catch (e) {
     if (e instanceof FlowError) throw new QuoteFlowError(e.message)
     throw e

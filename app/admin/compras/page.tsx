@@ -11,6 +11,7 @@ import type { PillTone } from '@/components/admin/module-ui'
 import { ReordenTab } from '@/components/admin/compras/reorden-tab'
 import { CxpTab } from '@/components/admin/compras/cxp-tab'
 import { countReorder } from '@/lib/reorden'
+import { listWarehouses, warehouseOptions } from '@/lib/bodegas'
 
 export const dynamic = 'force-dynamic'
 export const metadata: Metadata = { title: 'Proveedores y Compras' }
@@ -36,13 +37,15 @@ export default async function ComprasPage({ searchParams }: { searchParams: Prom
   let productList: { id: string; sku: string; name: string; price: number; cost?: number }[] = []
   let failed = false
   let reorderCount = 0
+  let whOpts: { value: string; label: string }[] = []
+  let mainWh: string | undefined
 
   async function loadOrders() {
     return prisma.purchaseOrder.findMany({
       orderBy: { createdAt: 'desc' },
       take: 200,
       select: {
-        id: true, number: true, status: true, total: true, notes: true, createdAt: true, receivedAt: true,
+        id: true, number: true, status: true, total: true, notes: true, createdAt: true, receivedAt: true, warehouseId: true, warehouse: { select: { name: true } },
         supplier: { select: { name: true } }, items: { select: { quantity: true, quantityReceived: true } },
       },
     })
@@ -54,12 +57,15 @@ export default async function ComprasPage({ searchParams }: { searchParams: Prom
     })
   }
   try {
-    const [o, s, rc, prods] = await Promise.all([
+    const [o, s, rc, prods, whs] = await Promise.all([
       loadOrders(),
       loadSuppliers(),
       countReorder().catch(() => 0),
       prisma.product.findMany({ where: { deletedAt: null, active: true }, orderBy: { name: 'asc' }, select: { id: true, sku: true, name: true, price: true, cost: true } }),
+      listWarehouses(),
     ])
+    whOpts = warehouseOptions(whs)
+    mainWh = whs.find((w) => w.isMain)?.id
     orders = o
     reorderCount = rc
     suppliers = s
@@ -82,7 +88,7 @@ export default async function ComprasPage({ searchParams }: { searchParams: Prom
       <ModuleHeader
         icon="Building"
         title="Proveedores y Compras"
-        description={`Proveedores y órdenes de compra. Al recibir una orden, la mercancía ingresa a bodega como ENTRADA. ${openOrders.length} orden(es) por recibir.`}
+        description={`Proveedores y órdenes de compra. Al recibir una orden, la mercancía ingresa a la bodega elegida y actualiza el costo promedio ponderado. ${openOrders.length} orden(es) por recibir.`}
         actions={
           canManage ? (
             <div className="flex flex-wrap gap-2">
@@ -105,6 +111,7 @@ export default async function ComprasPage({ searchParams }: { searchParams: Prom
                   priceKind="cost"
                   headerFields={[
                     { name: 'supplierId', label: 'Proveedor', type: 'select', required: true, options: supplierOpts },
+                    ...(whOpts.length > 1 ? [{ name: 'warehouseId', label: 'Bodega de destino', type: 'select' as const, options: whOpts, placeholder: 'Bodega principal' }] : []),
                     { name: 'notes', label: 'Notas', type: 'textarea' },
                   ]}
                   submitLabel="Crear orden"
@@ -154,14 +161,15 @@ export default async function ComprasPage({ searchParams }: { searchParams: Prom
                 key: o.id,
                 cells: [
                   <div key="n"><span className="font-mono text-xs font-semibold">{o.number}</span><p className="text-xs text-muted-foreground">{o.items.length} línea(s)</p></div>,
-                  <div key="d" className="whitespace-nowrap text-xs">{formatDate(o.createdAt)}{o.receivedAt && <p className="text-muted-foreground">Recibida {formatDate(o.receivedAt)}</p>}</div>,
+                  <div key="d" className="whitespace-nowrap text-xs">{formatDate(o.createdAt)}{o.receivedAt && <p className="text-muted-foreground">Recibida {formatDate(o.receivedAt)}</p>}{whOpts.length > 1 && o.warehouse && <p className="text-muted-foreground">{o.warehouse.name}</p>}</div>,
                   <span key="s" className="text-xs">{o.supplier.name}</span>,
                   <span key="u" className="text-xs">{formatInt(rec)} / {formatInt(qty)}</span>,
                   <Pill key="st" tone={st.tone}>{st.label}</Pill>,
                   <span key="t" className="whitespace-nowrap text-xs font-semibold">{formatCOP(Number(o.total))}</span>,
                   <div key="a" className="flex flex-wrap gap-2">
                     {open && canReceive && (
-                      <ActionDialog label="Recibir" title={`Recibir ${o.number}`} description={`Ingresarán ${formatInt(qty - rec)} unidad(es) a bodega como ENTRADA.`} endpoint={`/api/compras/ordenes/${o.id}/recibir`} icon="package" variant="outline" size="sm" submitLabel="Confirmar recepción" fields={[]} />
+                      <ActionDialog label="Recibir" title={`Recibir ${o.number}`} description={`Ingresarán ${formatInt(qty - rec)} unidad(es) como ENTRADA y se recalculará el costo promedio ponderado de cada producto con el costo de la orden.`} endpoint={`/api/compras/ordenes/${o.id}/recibir`} icon="package" variant="outline" size="sm" submitLabel="Confirmar recepción"
+                        fields={whOpts.length > 1 ? [{ name: 'warehouseId', label: 'Bodega que recibe', type: 'select', required: true, options: whOpts, defaultValue: o.warehouseId ?? mainWh, full: true }] : []} />
                     )}
                     {open && canManage && (
                       <ActionDialog label="Cancelar" title={`Cancelar ${o.number}`} endpoint={`/api/compras/ordenes/${o.id}/cancelar`} icon="power" variant="outline" size="sm" submitLabel="Cancelar orden"

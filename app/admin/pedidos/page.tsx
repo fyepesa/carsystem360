@@ -8,6 +8,7 @@ import { customerOptions } from '@/lib/scope'
 import { ORDER_STATUS_OPTIONS, PAYMENT_METHODS, QUOTATION_CHANNELS, opts } from '@/lib/catalogs'
 import { ActionDialog } from '@/components/admin/action-dialog'
 import { LineItemsDialog } from '@/components/admin/line-items-dialog'
+import { listWarehouses, warehouseOptions } from '@/lib/bodegas'
 import { DataTable, LoadError, ModuleHeader, Pill, RoleActions } from '@/components/admin/module-ui'
 import type { PillTone } from '@/components/admin/module-ui'
 import { CarteraTab } from '@/components/admin/pedidos/cartera-tab'
@@ -58,6 +59,8 @@ export default async function PedidosPage({ searchParams }: { searchParams: Prom
   let rows: Awaited<ReturnType<typeof load>> = []
   let productList: { id: string; sku: string; name: string; price: number; stock: number }[] = []
   let customerOpts: { value: string; label: string }[] = []
+  let whOpts: { value: string; label: string }[] = []
+  let mainWh: string | undefined
   let failed = false
 
   async function load() {
@@ -67,18 +70,21 @@ export default async function PedidosPage({ searchParams }: { searchParams: Prom
       take: 300,
       select: {
         id: true, number: true, date: true, status: true, total: true, paidAmount: true, paymentStatus: true,
-        isHistorical: true, channel: true, customer: { select: { code: true, name: true, thirdParty: { select: { id: true } } } },
+        isHistorical: true, channel: true, warehouseId: true, customer: { select: { code: true, name: true, thirdParty: { select: { id: true } } } },
         salesInvoices: { where: { kind: 'FACTURA', status: { notIn: ['ANULADA', 'RECHAZADA'] } }, select: { fullNumber: true, status: true }, take: 1 },
         quotation: { select: { number: true } }, _count: { select: { items: true } },
       },
     })
   }
   try {
-    const [r, prods, custs] = await Promise.all([
+    const [r, prods, custs, whs] = await Promise.all([
       load(),
       prisma.product.findMany({ where: { deletedAt: null, active: true }, orderBy: { name: 'asc' }, select: { id: true, sku: true, name: true, price: true, stockOnHand: true, stockReserved: true } }),
       customerOptions(user),
+      listWarehouses(),
     ])
+    whOpts = warehouseOptions(whs)
+    mainWh = whs.find((w) => w.isMain)?.id
     rows = r
     productList = prods.map((p) => ({ id: p.id, sku: p.sku, name: p.name, price: Number(p.price), stock: p.stockOnHand - p.stockReserved }))
     customerOpts = custs
@@ -105,6 +111,7 @@ export default async function PedidosPage({ searchParams }: { searchParams: Prom
               headerFields={[
                 { name: 'customerId', label: 'Cliente', type: 'select', options: [{ value: '', label: 'Sin cliente / mostrador' }, ...customerOpts] },
                 { name: 'channel', label: 'Canal', type: 'select', options: opts(QUOTATION_CHANNELS) },
+                ...(whOpts.length > 1 ? [{ name: 'warehouseId', label: 'Bodega que despacha', type: 'select' as const, options: whOpts, placeholder: 'Bodega principal' }] : []),
                 { name: 'notes', label: 'Notas internas', type: 'textarea' },
               ]}
               submitLabel="Crear pedido"
@@ -168,7 +175,8 @@ export default async function PedidosPage({ searchParams }: { searchParams: Prom
                     <FacturarDialog orderId={o.id} number={o.number} customerName={o.customer?.name ?? null} hasThirdParty={!o.customer || Boolean(o.customer.thirdParty)} />
                   )}
                   {!locked && canPrepare && canDispatch && (
-                    <ActionDialog label="Despachar" title={`Despachar ${o.number}`} description="Se descuenta el stock de bodega y se consumen las reservas." endpoint={`/api/pedidos/${o.id}/despachar`} icon="truck" variant="outline" size="sm" submitLabel="Confirmar despacho" fields={[]} />
+                    <ActionDialog label="Despachar" title={`Despachar ${o.number}`} description="Se descuenta el stock de la bodega y se consumen las reservas. Si despacha desde otra bodega, la reserva se libera en la original y la salida exige unidades disponibles en la elegida." endpoint={`/api/pedidos/${o.id}/despachar`} icon="truck" variant="outline" size="sm" submitLabel="Confirmar despacho"
+                      fields={whOpts.length > 1 ? [{ name: 'warehouseId', label: 'Bodega de despacho', type: 'select', required: true, options: whOpts, defaultValue: o.warehouseId ?? mainWh, full: true }] : []} />
                   )}
                   {!locked && canPay && balance > 0 && o.status !== 'CANCELADO' && (
                     <ActionDialog label="Pago" title={`Registrar pago de ${o.number}`} description={`Saldo pendiente: ${formatCOP(balance)}.`} endpoint={`/api/pedidos/${o.id}/pagos`} icon="clipboard" variant="outline" size="sm" submitLabel="Registrar pago"

@@ -7,7 +7,7 @@ import { AccountingError, postEntry, toNumber } from '@/lib/contabilidad/asiento
 import { DIAN_DOC_CODE, thirdPartyForCustomer, type ThirdPartyInput } from '@/lib/contabilidad/terceros'
 import { periodOf, resolutionStatus, round2, type EntryLineInput } from '@/lib/contabilidad/reglas'
 import { currentProvider, type EInvoiceDocument, type EInvoiceParty } from '@/lib/integraciones/factura-electronica'
-import { registerPayment, toMoney } from '@/lib/stock'
+import { adjustStock, registerPayment, toMoney } from '@/lib/stock'
 
 type Tx = Prisma.TransactionClient
 type Actor = { id: string; name: string }
@@ -322,7 +322,7 @@ async function afterCreditNote(noteId: string, input: CreditNoteInput, actor: Ac
     const note = await tx.salesInvoice.findUniqueOrThrow({ where: { id: noteId }, include: { lines: true, reference: { select: { id: true, orderId: true } } } })
     const orderId = note.reference?.orderId
     if (orderId) {
-      const o = await tx.order.findUniqueOrThrow({ where: { id: orderId }, select: { total: true, paidAmount: true, number: true } })
+      const o = await tx.order.findUniqueOrThrow({ where: { id: orderId }, select: { total: true, paidAmount: true, number: true, warehouseId: true } })
       const balance = round2(toNumber(o.total) - toNumber(o.paidAmount))
       const apply = round2(Math.min(balance, toNumber(note.total)))
       if (apply > 0) await registerPayment(tx, orderId, { amount: toMoney(apply), method: 'Nota crédito', reference: note.fullNumber }, actor)
@@ -330,8 +330,9 @@ async function afterCreditNote(noteId: string, input: CreditNoteInput, actor: Ac
         for (const l of note.lines) {
           if (!l.productId) continue
           const qty = Math.round(toNumber(l.quantity))
-          const p = await tx.product.update({ where: { id: l.productId }, data: { stockOnHand: { increment: qty } }, select: { stockOnHand: true, stockReserved: true } })
-          await tx.inventoryMovement.create({ data: { productId: l.productId, type: 'DEVOLUCION', quantity: qty, onHandAfter: p.stockOnHand, reservedAfter: p.stockReserved, reason: `Devolución por ${note.fullNumber}`, documentRef: note.fullNumber, orderId, userId: actor.id, sourceFile: 'crm' } })
+          if (qty <= 0) continue
+          // Vuelve a la bodega que despachó, al mismo costo con que salió (el que reversa la nota en Contabilidad).
+          await adjustStock(tx, { productId: l.productId, warehouseId: o.warehouseId, delta: qty, type: 'DEVOLUCION', reason: `Devolución por ${note.fullNumber}`, documentRef: note.fullNumber, orderId, unitCost: l.unitCost }, actor)
           await tx.orderItem.updateMany({ where: { orderId, productId: l.productId }, data: { quantityReturned: { increment: qty } } })
         }
       }

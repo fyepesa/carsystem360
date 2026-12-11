@@ -35,8 +35,16 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
   const d = body.data
 
   try {
-    const existing = await prisma.product.findFirst({ where: { id, deletedAt: null }, select: { id: true, sku: true, price: true } })
+    const existing = await prisma.product.findFirst({ where: { id, deletedAt: null }, select: { id: true, sku: true, price: true, cost: true, stockOnHand: true } })
     if (!existing) return badRequest('El producto no existe.', 404)
+    // Con existencias, el costo es el promedio ponderado que calcula el sistema en cada recepción: cambiarlo a
+    // mano descuadraría el valor del inventario frente a Contabilidad. Sin existencias sí se edita (costo de referencia).
+    const newCost = d.cost ?? null
+    const oldCost = existing.cost === null ? null : Number(existing.cost)
+    const costChanged = newCost === null ? oldCost !== null : oldCost === null || Math.abs(newCost - oldCost) >= 0.005
+    if (costChanged && existing.stockOnHand > 0) {
+      return badRequest(`El costo de ${existing.sku} es su costo promedio ponderado (${oldCost ?? 'sin costo'}) y se actualiza solo con cada recepción de mercancía. Con existencias no se edita a mano.`, 409)
+    }
     const priceChanged = d.price !== undefined && d.price !== Number(existing.price)
     if (priceChanged && !hasPermission(g.user.role, 'catalog.price')) {
       await audit(g.user, 'INTENTO_CAMBIO_PRECIO_DENEGADO', 'Product', id, { sku: existing.sku, precioActual: Number(existing.price), precioIntentado: d.price })
@@ -53,7 +61,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
       data: {
         name: d.name, categoryId: d.categoryId, brand: d.brand ?? null, supplierId: d.supplierId ?? null,
         description: d.description ?? null, compatibilityText: d.compatibilityText ?? null,
-        ...(priceChanged ? { price: d.price } : {}), cost: d.cost ?? null, taxRate: d.taxRate, minStock: d.minStock, published: d.published, active: d.active,
+        ...(priceChanged ? { price: d.price } : {}), ...(costChanged ? { cost: newCost } : {}), taxRate: d.taxRate, minStock: d.minStock, published: d.published, active: d.active,
       },
     })
     await audit(g.user, 'EDITAR_PRODUCTO', 'Product', id, { sku: existing.sku, ...(priceChanged ? { precioAnterior: Number(existing.price), precioNuevo: d.price } : {}) })

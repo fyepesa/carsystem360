@@ -37,6 +37,8 @@ export function LineItemsDialog({
   priceKind = 'price',
   taxRate = 19,
   checkStock = false,
+  allowZero = false,
+  quantityLabel = 'Cant.',
   initialLines,
   initialHeader,
   submitLabel = 'Guardar',
@@ -51,9 +53,13 @@ export function LineItemsDialog({
   endpoint: string
   products: LineProduct[]
   headerFields?: ActionField[]
-  priceKind?: 'price' | 'cost'
+  /** none = solo producto y cantidad (traslados, conteos). */
+  priceKind?: 'price' | 'cost' | 'none'
   taxRate?: number
   checkStock?: boolean
+  /** Permite cantidad 0 (conteo físico de un producto que no se encontró). */
+  allowZero?: boolean
+  quantityLabel?: string
   initialLines?: InitialLine[]
   initialHeader?: Record<string, string>
   submitLabel?: string
@@ -122,13 +128,19 @@ export function LineItemsDialog({
     }
     const items = lines
       .filter((l) => l.productId)
-      .map((l) => ({ productId: l.productId, quantity: Number(l.quantity) || 0, unitPrice: Number(l.unitPrice) || 0, discountPct: Number(l.discountPct) || 0 }))
+      .map((l) => (priceKind === 'none'
+        ? { productId: l.productId, quantity: Number(l.quantity) || 0, unitPrice: 0, discountPct: 0 }
+        : { productId: l.productId, quantity: Number(l.quantity) || 0, unitPrice: Number(l.unitPrice) || 0, discountPct: Number(l.discountPct) || 0 }))
     if (items.length === 0) {
       setError('Agregue al menos un producto.')
       return
     }
-    if (items.some((i) => i.quantity <= 0)) {
-      setError('Las cantidades deben ser mayores que cero.')
+    if (items.some((i) => (allowZero ? i.quantity < 0 : i.quantity <= 0) || !Number.isInteger(i.quantity))) {
+      setError(allowZero ? 'Las cantidades deben ser enteros de cero en adelante.' : 'Las cantidades deben ser enteros mayores que cero.')
+      return
+    }
+    if (new Set(items.map((i) => i.productId)).size !== items.length && priceKind === 'none') {
+      setError('Cada producto debe aparecer una sola vez.')
       return
     }
     if (checkStock) {
@@ -217,15 +229,16 @@ export function LineItemsDialog({
                 const lineTotal = (Number(l.quantity) || 0) * (Number(l.unitPrice) || 0) * (1 - (Number(l.discountPct) || 0) / 100)
                 return (
                   <div key={l.key} className="grid grid-cols-12 gap-2 rounded-lg border border-border/60 p-2">
-                    <div className="col-span-12 sm:col-span-5">
+                    <div className={priceKind === 'none' ? 'col-span-8 sm:col-span-9' : 'col-span-12 sm:col-span-5'}>
                       <select className={fieldClass} value={l.productId} onChange={(e) => onPick(l.key, e.target.value)}>
                         <option value="">Seleccione producto…</option>
                         {products.map((pr) => <option key={pr.id} value={pr.id}>{pr.sku} · {pr.name}{checkStock && typeof pr.stock === 'number' ? ` (stock ${pr.stock})` : ''}</option>)}
                       </select>
                     </div>
                     <div className="col-span-3 sm:col-span-2">
-                      <Input type="number" min={1} value={l.quantity} onChange={(e) => setLine(l.key, { quantity: e.target.value })} placeholder="Cant." aria-label="Cantidad" />
+                      <Input type="number" min={allowZero ? 0 : 1} value={l.quantity} onChange={(e) => setLine(l.key, { quantity: e.target.value })} placeholder={quantityLabel} aria-label={quantityLabel} title={quantityLabel} />
                     </div>
+                    {priceKind !== 'none' && (<>
                     <div className="col-span-5 sm:col-span-2">
                       <Input type="number" min={0} value={l.unitPrice} onChange={(e) => setLine(l.key, { unitPrice: e.target.value })} placeholder={priceKind === 'cost' ? 'Costo' : 'Precio'} aria-label="Precio unitario"
                         readOnly={priceKind === 'price'} title={priceKind === 'price' ? 'Precio de lista del catálogo: solo gerencia lo cambia' : undefined} className={priceKind === 'price' ? 'bg-muted' : undefined} />
@@ -233,22 +246,23 @@ export function LineItemsDialog({
                     <div className="col-span-3 sm:col-span-2">
                       <Input type="number" min={0} max={100} value={l.discountPct} onChange={(e) => setLine(l.key, { discountPct: e.target.value })} placeholder="% desc." aria-label="Descuento %" />
                     </div>
+                    </>)}
                     <div className="col-span-1 flex items-center justify-end">
                       <button type="button" onClick={() => setLines((prev) => (prev.length > 1 ? prev.filter((x) => x.key !== l.key) : prev))} className="text-muted-foreground hover:text-destructive" aria-label="Eliminar línea"><Trash2 className="h-4 w-4" /></button>
                     </div>
-                    {p && <p className="col-span-12 text-right text-xs text-muted-foreground">Subtotal línea: {cop(lineTotal)}</p>}
+                    {p && priceKind !== 'none' && <p className="col-span-12 text-right text-xs text-muted-foreground">Subtotal línea: {cop(lineTotal)}</p>}
                   </div>
                 )
               })}
             </div>
           </div>
 
-          <div className="rounded-lg bg-muted/50 p-3 text-sm">
+          {priceKind !== 'none' && <div className="rounded-lg bg-muted/50 p-3 text-sm">
             <div className="flex justify-between"><span className="text-muted-foreground">Subtotal</span><span>{cop(totals.subtotal)}</span></div>
             {totals.discount > 0 && <div className="flex justify-between"><span className="text-muted-foreground">Descuento</span><span>- {cop(totals.discount)}</span></div>}
             {priceKind === 'price' && <div className="flex justify-between"><span className="text-muted-foreground">IVA ({taxRate}%)</span><span>{cop(totals.tax)}</span></div>}
             <div className="mt-1 flex justify-between border-t border-border/60 pt-1 font-semibold"><span>Total</span><span>{cop(totals.total)}</span></div>
-          </div>
+          </div>}
 
           {confirm && (
             <div className="flex items-start gap-2 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2.5 text-sm text-amber-900 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-200" role="alert">

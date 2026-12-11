@@ -21,6 +21,7 @@ export const ENTRY_TYPES: Record<string, string> = {
   FC: 'Factura de compra / cuenta por pagar',
   CE: 'Comprobante de egreso',
   CC: 'Nota contable',
+  AI: 'Ajuste de inventario',
   SI: 'Saldos iniciales',
   CI: 'Cierre anual',
 }
