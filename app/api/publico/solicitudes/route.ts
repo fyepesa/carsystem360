@@ -2,14 +2,15 @@ import { NextResponse, after } from 'next/server'
 import { z } from 'zod'
 import { prisma } from '@/lib/db'
 import { audit } from '@/lib/authz'
-import { badRequest, nextCode, optText, parseBody, reqText, serverError, withCodeRetry } from '@/lib/api'
+import { badRequest, optText, parseBody, reqText, serverError, withCodeRetry } from '@/lib/api'
+import { nextSerial } from '@/lib/consecutivos'
 import { computeLines } from '@/lib/pricing'
 import { responseHours, validUntilFrom } from '@/lib/price-rules'
 import { minMarginPct, quoteValidityDays } from '@/lib/settings'
 import { deliverEmail, internalRecipients } from '@/lib/email'
 import { avisoInternoEmail, cotizacionEmail } from '@/lib/email-templates'
 import { appUrl } from '@/lib/marketing'
-import { clientIp, rateLimit } from '@/lib/rate-limit'
+import { clientIp, sharedRateLimit } from '@/lib/rate-limit'
 import { SOLICITUD_CHANNELS } from '@/lib/catalogs'
 import { analyzeInteraction } from '@/lib/ai-inbox'
 import { launchOffer, processReminders, segmentDiscounts } from '@/lib/marketing'
@@ -67,7 +68,7 @@ class FlowError extends Error {}
 export async function POST(req: Request) {
   const receivedAt = new Date()
   const ip = clientIp(req)
-  const rl = rateLimit(`solicitud:${ip}`, 5, 10 * 60_000)
+  const rl = await sharedRateLimit(`solicitud:${ip}`, 5, 10 * 60_000)
   if (!rl.ok) return NextResponse.json({ error: `Demasiadas solicitudes. Intente de nuevo en ${Math.ceil(rl.retryAfterSec / 60)} min.` }, { status: 429 })
 
   const body = await parseBody(req, schema)
@@ -118,10 +119,9 @@ export async function POST(req: Request) {
         if (customer) {
           await tx.customer.update({ where: { id: customer.id }, data: { dataConsent: 'Sí', commPreferences: prefsFor(customer.commPreferences), preferredChannel: d.canal, email: d.correo } })
         } else {
-          const codes = await tx.customer.findMany({ select: { code: true } })
           customer = await tx.customer.create({
             data: {
-              code: nextCode(codes.map((c) => c.code), 'C', 3), name: d.nombre, type: d.tipoCliente, contactName: d.nombre,
+              code: await nextSerial(tx, 'cliente'), name: d.nombre, type: d.tipoCliente, contactName: d.nombre,
               email: d.correo, phone: d.telefono, preferredChannel: d.canal, acquisitionChannel: campaign ? `Campaña ${campaign.code}` : 'Formulario web',
               dataConsent: 'Sí', commPreferences: prefsFor(null), registeredAt: receivedAt, sourceFile: 'publico',
             },
@@ -129,9 +129,7 @@ export async function POST(req: Request) {
           })
         }
 
-        const interCodes = await tx.interaction.findMany({ select: { code: true } })
-        const usedCodes = interCodes.map((c) => c.code)
-        const takeCode = () => { const c = nextCode(usedCodes, 'I', 4); usedCodes.push(c); return c }
+        const takeCode = () => nextSerial(tx, 'interaccion')
 
         // ── Líneas sin existencias: una solicitud abierta para el asesor ──
         let advisor: { id: string; code: string } | null = null
@@ -139,7 +137,7 @@ export async function POST(req: Request) {
           const first = bySku.get(split.asesor[0].sku)!
           advisor = await tx.interaction.create({
             data: {
-              code: takeCode(), occurredAt: receivedAt, channel: d.canal, customerId: customer.id,
+              code: await takeCode(), occurredAt: receivedAt, channel: d.canal, customerId: customer.id,
               contactOrigin: campaign ? 'Campaña' : 'Formulario web', campaignId: campaign?.id ?? null,
               reason: 'Solicitud de cotización', productId: first.id, status: 'ABIERTA',
               result: 'Sin existencias suficientes: pendiente de asesor',
@@ -182,10 +180,9 @@ export async function POST(req: Request) {
           const maxPct = Math.max(...discs.map((x) => x.pct))
           const sentAt = new Date()
           const validUntil = validUntilFrom(sentAt, validDays)
-          const qCodes = await tx.quotation.findMany({ select: { number: true } })
           quotation = await tx.quotation.create({
             data: {
-              number: nextCode(qCodes.map((c) => c.number), 'COT-', 4), date: receivedAt, customerId: customer.id,
+              number: await nextSerial(tx, 'cotizacion'), date: receivedAt, customerId: customer.id,
               channel: d.canal, status: 'ENVIADA', responseHours: responseHours(receivedAt, sentAt), validUntil,
               vehicleText: d.vehiculo ?? null, requestText: d.mensaje ?? null,
               subtotal: computed.subtotal, discount: computed.discount, tax: computed.tax, total: computed.total,
@@ -208,7 +205,7 @@ export async function POST(req: Request) {
           const minutes = Math.round((sentAt.getTime() - receivedAt.getTime()) / 60_000)
           const interaction = await tx.interaction.create({
             data: {
-              code: takeCode(), occurredAt: receivedAt, channel: d.canal, customerId: customer.id,
+              code: await takeCode(), occurredAt: receivedAt, channel: d.canal, customerId: customer.id,
               contactOrigin: campaign ? 'Campaña' : 'Formulario web', campaignId: campaign?.id ?? null,
               reason: 'Solicitud de cotización', quotationId: quotation.id, productId: computed.lines[0].productId,
               firstResponseMinutes: minutes, priceSentMinutes: minutes, status: 'CERRADA',

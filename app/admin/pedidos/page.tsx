@@ -1,4 +1,5 @@
 import type { Metadata } from 'next'
+import Link from 'next/link'
 import { requireStaff } from '@/lib/authz'
 import { prisma } from '@/lib/db'
 import { hasPermission } from '@/lib/rbac'
@@ -9,6 +10,7 @@ import { ActionDialog } from '@/components/admin/action-dialog'
 import { LineItemsDialog } from '@/components/admin/line-items-dialog'
 import { DataTable, LoadError, ModuleHeader, Pill, RoleActions } from '@/components/admin/module-ui'
 import type { PillTone } from '@/components/admin/module-ui'
+import { CarteraTab } from '@/components/admin/pedidos/cartera-tab'
 
 export const dynamic = 'force-dynamic'
 export const metadata: Metadata = { title: 'Ventas y pedidos' }
@@ -31,7 +33,7 @@ const PAY: Record<string, { label: string; tone: PillTone }> = {
   PENDIENTE: { label: 'Pendiente', tone: 'muted' },
 }
 
-export default async function PedidosPage() {
+export default async function PedidosPage({ searchParams }: { searchParams: Promise<{ vista?: string }> }) {
   const user = await requireStaff('orders.view', '/admin/pedidos')
   const canCreate = hasPermission(user.role, 'orders.manage')
   const canPay = hasPermission(user.role, 'payments.register')
@@ -39,6 +41,11 @@ export default async function PedidosPage() {
   const canCancel = hasPermission(user.role, 'orders.cancel')
   const seeAll = hasPermission(user.role, 'orders.view_all')
   const scoped = user.role === 'ASESOR' && !seeAll
+  const canCredit = hasPermission(user.role, 'credit.manage')
+  // La cartera de toda la empresa la ven quienes ven todos los pedidos o administran el crédito.
+  const tabs = [{ id: 'pedidos', label: 'Pedidos' }, ...(seeAll || canCredit ? [{ id: 'cartera', label: 'Cartera y crédito' }] : [])]
+  const { vista } = await searchParams
+  const tab = tabs.find((t) => t.id === vista)?.id ?? 'pedidos'
 
   let rows: Awaited<ReturnType<typeof load>> = []
   let productList: { id: string; sku: string; name: string; price: number; stock: number }[] = []
@@ -102,8 +109,23 @@ export default async function PedidosPage() {
         { label: 'Registrar pago', allowed: canPay },
         { label: 'Despachar', allowed: canPrepare },
         { label: 'Cancelar', allowed: canCancel },
+        { label: 'Definir cupo de crédito', allowed: canCredit },
       ]} />
-      {failed ? (
+      <nav aria-label="Vistas" className="flex flex-wrap gap-2">
+        {tabs.map((t) => (
+          <Link
+            key={t.id}
+            href={t.id === tabs[0].id ? '/admin/pedidos' : `/admin/pedidos?vista=${t.id}`}
+            aria-current={tab === t.id ? 'page' : undefined}
+            className={`rounded-full border px-4 py-1.5 text-sm font-medium transition ${tab === t.id ? 'border-transparent bg-primary text-primary-foreground' : 'bg-background hover:bg-muted'}`}
+          >
+            {t.label}
+          </Link>
+        ))}
+      </nav>
+      {tab === 'cartera' ? (
+        <CarteraTab canManage={canCredit} />
+      ) : failed ? (
         <LoadError what="los pedidos" />
       ) : (
         <DataTable

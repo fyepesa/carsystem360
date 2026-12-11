@@ -7,7 +7,7 @@ import { prisma } from '@/lib/db'
 import { getSetting } from '@/lib/settings'
 import { EMAIL_PROVIDERS, deliverEmail, deliverEmailDetailed, emailProvider, resendSentToday } from '@/lib/email'
 import { oneClickUrl } from '@/lib/email-templates'
-import { nextCode, withCodeRetry } from '@/lib/api'
+import { createWithSerial } from '@/lib/consecutivos'
 import { appUrl, launchOffer, loadCampaigns, loadRfm, unsubscribeLink } from '@/lib/marketing'
 import { offerActive } from '@/lib/marketing-rules'
 import {
@@ -161,10 +161,8 @@ export async function sendCampaign(input: EnvioInput): Promise<EnvioResult> {
   if (lote.length === 0) return { campana: '', destinatarios: todos.length, enviados: 0, errores: 0, noConfigurado: 0, omitidosPorCupo: todos.length }
 
   const now = new Date()
-  const campaign = await withCodeRetry(async () => {
-    const codes = await prisma.campaign.findMany({ select: { code: true } })
-    const code = nextCode(codes.map((c) => c.code), 'CMP-', 2)
-    return prisma.campaign.create({
+  const campaign = await createWithSerial('campana', async (code, tx) => {
+    return tx.campaign.create({
       data: {
         code, name: `E-mail: ${input.asunto}`.slice(0, 120), channel: EMAIL_CHANNEL, type: 'Difusión', startDate: now, endDate: null,
         objective: describeSegment(input.filtro), investment: 0, utmCampaign: linkCode(code), publicationsCount: 1, clicks: 0,

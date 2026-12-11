@@ -2,7 +2,8 @@ import { NextResponse } from 'next/server'
 import { z } from 'zod'
 import { prisma } from '@/lib/db'
 import { apiGuard, audit } from '@/lib/authz'
-import { badRequest, nextCode, optText, parseBody, reqText, serverError, withCodeRetry } from '@/lib/api'
+import { badRequest, optText, parseBody, reqText, serverError } from '@/lib/api'
+import { createWithSerial } from '@/lib/consecutivos'
 import { PQR_CHANNELS, PQR_TYPES } from '@/lib/catalogs'
 import { customerInScope, isAdvisorScoped, ownEmployeeCode } from '@/lib/scope'
 
@@ -42,10 +43,8 @@ export async function POST(req: Request) {
       responsibleCode = null
     }
     const date = new Date()
-    const created = await withCodeRetry(async () => {
-      const codes = await prisma.customerRequest.findMany({ select: { code: true } })
-      const code = nextCode(codes.map((c) => c.code), 'PQR-', 2)
-      return prisma.customerRequest.create({
+    const created = await createWithSerial('pqr', async (code, tx) => {
+      return tx.customerRequest.create({
         data: {
           code, date, customerId: customer.id, type: d.type, channel: d.channel, priority: d.priority, description: d.description,
           status: 'ABIERTA', responsibleCode, dueDate: new Date(date.getTime() + DUE_DAYS * 86400000), sourceFile: 'crm',

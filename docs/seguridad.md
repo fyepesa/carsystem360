@@ -25,4 +25,24 @@ Ocho controles de la guía, dónde están en el código y cuál es la evidencia.
 
 ## Límites de peticiones
 
-Ver `docs/evidencias/limites-peticiones.txt`. Son en memoria por instancia de Vercel: frenan abusos básicos sin otro servicio. Si el tráfico crece, el siguiente paso es un almacén compartido (por ejemplo Upstash Redis) o las reglas de límite del firewall de Vercel.
+Ver `docs/evidencias/limites-peticiones.txt`. Hay dos niveles:
+
+- **En memoria por instancia** (catálogo público, clics, baja, IA, indicadores): frenan ráfagas sin tocar la base.
+- **Compartido entre instancias** (`sharedRateLimit` en `lib/rate-limit.ts`) para las rutas públicas que escriben: solicitud pública (5 cada 10 min por IP), registro (5 por hora por IP) y solicitudes del portal (10 por hora por cliente). El conteo vive en `AuditLog` (entity `Limite`) con una huella SHA-256 de la clave, nunca la IP en claro. El login ya usaba el mismo método por cuenta (`lib/login-guard.ts`).
+
+Si el tráfico crece, el siguiente paso son las reglas de límite del firewall de Vercel o un almacén como Upstash Redis.
+
+## Cabeceras HTTP (next.config.js)
+
+Todas las respuestas llevan Content-Security-Policy (solo recursos propios, mosaicos de OpenStreetMap y la barra de Vercel; `frame-ancestors 'none'`, `object-src 'none'`), Strict-Transport-Security (2 años), X-Frame-Options DENY, X-Content-Type-Options nosniff, Referrer-Policy, Permissions-Policy (sin cámara, micrófono, ubicación ni pagos) y Cross-Origin-Opener-Policy. Las rutas `/api/*` responden con `Cache-Control: no-store`. `script-src` conserva `'unsafe-inline'` porque Next.js hidrata con scripts en línea; pasar a nonces obligaría a renderizar todas las páginas en cada visita.
+
+## Permisos en la API
+
+Las 63 rutas de `app/api` se revisaron el 2026-12-11: todas las internas validan sesión y permiso en el servidor con `apiGuard(permiso)`; las públicas (`/api/publico/*`, registro, login) tienen límite de peticiones; el webhook de Resend verifica la firma Svix y las tareas programadas exigen `CRON_SECRET`. Los datos por rol (asesor solo con su cartera) se filtran con `lib/scope.ts`.
+
+## Dependencias y build
+
+- `typescript.ignoreBuildErrors` se eliminó: un error de tipos detiene el build y no llega a producción. CI corre `tsc`, las pruebas y la concurrencia en cada push.
+- Se retiraron 27 paquetes sin uso (AWS S3, Azure Blob, Plotly, jsonwebtoken, Chart.js, Mapbox, formik, yup, SWR, React Query, etc.).
+- `yarn audit` (2026-12-11): 0 vulnerabilidades, tras actualizar webpack 5.113.0, csv 6.6.4, Vitest 4.1.12 y typescript-eslint 8.75.0.
+- Asesor de seguridad de Supabase: solo el aviso informativo «RLS activo sin políticas» en las 44 tablas, que es lo esperado: nadie entra por la API pública de Supabase; la aplicación usa la cadena del servidor.

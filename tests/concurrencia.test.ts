@@ -9,6 +9,8 @@ import { nextCode } from '../lib/api'
 import { FlowError, cancelOrder, dispatchOrder, receivePurchaseOrder, registerPayment, reserveOrderItems, toMoney } from '../lib/stock'
 import { QuoteFlowError, convertQuotation } from '../lib/quote-close'
 import { LOGIN_LIMITS, loginBlocked, recordLoginFailure } from '../lib/login-guard'
+import { nextSerial } from '../lib/consecutivos'
+import { CreditWarning, checkCredit } from '../lib/credito'
 
 const url = process.env.TEST_DATABASE_URL
 const withPool = (u: string) => `${u}${u.includes('?') ? '&' : '?'}connection_limit=20&pool_timeout=30`
@@ -210,5 +212,41 @@ describe.skipIf(!url)('Concurrencia (PostgreSQL real)', () => {
     for (let i = 0; i < LOGIN_LIMITS.ipMax + 2; i++) results.push(await loginBlocked(db, `user${i}-${seq}@cs360.test`, ip))
     expect(results.slice(0, LOGIN_LIMITS.ipMax).every((x) => x === null)).toBe(true)
     expect(results.slice(LOGIN_LIMITS.ipMax).every((x) => x !== null)).toBe(true)
+  })
+  it('14. Veinte clientes creados a la vez reciben veinte consecutivos distintos y seguidos', async () => {
+    const before = await db.$transaction((tx) => nextSerial(tx, 'cliente'))
+    const start = Number(before.slice(1))
+    const r = await settle(
+      Array.from({ length: 20 }, (_, i) =>
+        db.$transaction(async (tx) => {
+          const code = await nextSerial(tx, 'cliente')
+          return tx.customer.create({ data: { code, name: `Cliente ${i}`, type: 'PARTICULAR' }, select: { code: true } })
+        }),
+      ),
+    )
+    expect(ok(r)).toBe(20)
+    const codes = r.map((x) => (x as PromiseFulfilledResult<{ code: string }>).value.code).sort()
+    expect(new Set(codes).size).toBe(20)
+    expect(codes[0]).toBe(before)
+    expect(codes[19]).toBe(`C${String(start + 19).padStart(3, '0')}`)
+  })
+
+  it('15. Crédito: avisa sobre cupo y mora, deja pasar con confirmación y el pedido guarda el costo de venta', async () => {
+    const p = await product(10)
+    const c = await db.customer.create({ data: { code: `CR-${seq}`, name: 'Taller Crédito', type: 'TALLER', creditLimit: 300_000, creditDays: 30 } })
+    await db.order.create({ data: { number: `PED-CR-${seq}`, date: new Date(), customerId: c.id, status: 'CONFIRMADO', total: 250_000, paymentStatus: 'PENDIENTE' } })
+    await expect(checkCredit(db, c.id, 100_000, false)).rejects.toBeInstanceOf(CreditWarning)
+    expect((await checkCredit(db, c.id, 40_000, false))?.warning).toBe(false)
+    expect((await checkCredit(db, c.id, 100_000, true))?.exceedsLimit).toBe(true)
+
+    const q = await db.quotation.create({
+      data: { number: `COT-CR-${seq}`, date: new Date(), customerId: c.id, channel: 'WhatsApp', status: 'ACEPTADA', total: 200_000, items: { create: [{ productId: p.id, description: 'Pastilla', quantity: 2, unitPrice: 100_000, lineTotal: 200_000 }] } },
+    })
+    await expect(db.$transaction((tx) => convertQuotation(tx, q.id, actor, 'ACEPTADA'))).rejects.toBeInstanceOf(CreditWarning)
+    expect(await db.order.count({ where: { quotationId: q.id } })).toBe(0)
+    const order = await db.$transaction((tx) => convertQuotation(tx, q.id, actor, 'ACEPTADA', { confirmarCredito: true }))
+    const item = await db.orderItem.findFirstOrThrow({ where: { orderId: order.id } })
+    expect(item.unitCost?.toString()).toBe('60000')
+    expect(order.number).toMatch(/^PED-\d{4}$/)
   })
 })

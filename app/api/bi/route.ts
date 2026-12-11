@@ -17,7 +17,8 @@ function cop(n: number): string {
 }
 const pct = (n: number) => `${(n * 100).toLocaleString('es-CO', { maximumFractionDigits: 1 })} %`
 
-// Ventas = líneas de pedidos no cancelados ni devueltos, valor sin IVA. Costo = cantidad × costo actual del catálogo.
+// Ventas = líneas de pedidos no cancelados ni devueltos, valor sin IVA. Costo = cantidad × costo guardado en la línea al vender
+// (OrderItem.unitCost); si una línea no lo tiene, se usa el costo actual del catálogo.
 const VALID = `o.status::text NOT IN ('CANCELADO','DEVUELTO')`
 
 export async function GET() {
@@ -29,8 +30,8 @@ export async function GET() {
       prisma.$queryRawUnsafe<{ m: string; v: number; c: number; nocost: number }[]>(`
         SELECT to_char(o.date - interval '5 hours', 'YYYY-MM') AS m,
                coalesce(sum(oi."lineTotal"), 0)::float8 AS v,
-               coalesce(sum(oi.quantity * p.cost), 0)::float8 AS c,
-               (count(*) FILTER (WHERE p.cost IS NULL))::int AS nocost
+               coalesce(sum(oi.quantity * coalesce(oi."unitCost", p.cost)), 0)::float8 AS c,
+               (count(*) FILTER (WHERE coalesce(oi."unitCost", p.cost) IS NULL))::int AS nocost
         FROM "OrderItem" oi JOIN "Order" o ON o.id = oi."orderId" JOIN "Product" p ON p.id = oi."productId"
         WHERE ${VALID} GROUP BY 1 ORDER BY 1`),
       prisma.$queryRawUnsafe<{ cat: string; v: number }[]>(`
@@ -40,8 +41,8 @@ export async function GET() {
         WHERE ${VALID} GROUP BY 1`),
       prisma.$queryRawUnsafe<{ sku: string; name: string; v: number; c: number; u: number; hascost: boolean }[]>(`
         SELECT p.sku, p.name, coalesce(sum(oi."lineTotal"), 0)::float8 AS v,
-               coalesce(sum(oi.quantity * p.cost), 0)::float8 AS c, coalesce(sum(oi.quantity), 0)::int AS u,
-               bool_and(p.cost IS NOT NULL) AS hascost
+               coalesce(sum(oi.quantity * coalesce(oi."unitCost", p.cost)), 0)::float8 AS c, coalesce(sum(oi.quantity), 0)::int AS u,
+               bool_and(coalesce(oi."unitCost", p.cost) IS NOT NULL) AS hascost
         FROM "OrderItem" oi JOIN "Order" o ON o.id = oi."orderId" JOIN "Product" p ON p.id = oi."productId"
         WHERE ${VALID} GROUP BY 1, 2`),
       prisma.$queryRawUnsafe<{ name: string; v: number; n: number }[]>(`

@@ -27,6 +27,8 @@ export interface ComputedLine {
   discountPct: number
   lineTotal: number
   taxRate: number
+  /** Costo del catálogo en el momento del cálculo (se guarda en la línea del pedido). */
+  unitCost: number | null
   stockOnHand: number
   stockReserved: number
 }
@@ -86,7 +88,7 @@ export async function computeLines(tx: Tx, items: LineInput[], opts: PricingOpti
     lines.push({
       productId: p.id, sku: p.sku, name: p.name, description: p.name,
       quantity: i.quantity, unitPrice: round2(unitPrice), discountPct, lineTotal: round2(base),
-      taxRate: rate, stockOnHand: p.stockOnHand, stockReserved: p.stockReserved,
+      taxRate: rate, unitCost: p.cost === null ? null : Number(p.cost), stockOnHand: p.stockOnHand, stockReserved: p.stockReserved,
     })
   }
   return { lines, subtotal: round2(subtotal), discount: round2(discount), tax: round2(tax), total: round2(subtotal - discount + tax) }

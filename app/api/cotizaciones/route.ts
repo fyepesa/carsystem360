@@ -2,7 +2,8 @@ import { NextResponse } from 'next/server'
 import { z } from 'zod'
 import { prisma } from '@/lib/db'
 import { apiGuard, audit } from '@/lib/authz'
-import { badRequest, nextCode, optDate, optText, parseBody, serverError, withCodeRetry } from '@/lib/api'
+import { badRequest, optDate, optText, parseBody, serverError } from '@/lib/api'
+import { createWithSerial } from '@/lib/consecutivos'
 import { computeLines, itemsSchema } from '@/lib/pricing'
 import { customerInScope, ownEmployeeCode } from '@/lib/scope'
 import { QUOTATION_CHANNELS } from '@/lib/catalogs'
@@ -42,10 +43,8 @@ export async function POST(req: Request) {
     // Sin fecha explícita, la vigencia sale del parámetro del sistema cotizaciones.vigencia_dias.
     const validUntil = d.validUntil ?? new Date(Date.now() + (await quoteValidityDays()) * 86_400_000)
 
-    const created = await withCodeRetry(async () => {
-      const codes = await prisma.quotation.findMany({ select: { number: true } })
-      const number = nextCode(codes.map((c) => c.number), 'COT-', 4)
-      return prisma.quotation.create({
+    const created = await createWithSerial('cotizacion', async (number, tx) => {
+      return tx.quotation.create({
         data: {
           number, date: new Date(), customerId: d.customerId ?? null, advisorCode, createdById: g.user.id,
           channel: d.channel, status: 'COTIZADA', validUntil,
