@@ -1,4 +1,5 @@
 import type { Metadata } from 'next'
+import Link from 'next/link'
 import type { Prisma } from '@prisma/client'
 import { requireStaff } from '@/lib/authz'
 import { prisma } from '@/lib/db'
@@ -8,6 +9,8 @@ import { PQR_CHANNELS, PQR_TYPES, PRIORITIES, opts } from '@/lib/catalogs'
 import { customerOptions, isAdvisorScoped } from '@/lib/scope'
 import { ActionDialog, type ActionField } from '@/components/admin/action-dialog'
 import { DataTable, LoadError, ModuleHeader, Pill, RoleActions, type PillTone } from '@/components/admin/module-ui'
+import { HabeasTab } from '@/components/admin/pqr/habeas-tab'
+import { ABIERTAS } from '@/lib/privacidad-rules'
 
 export const dynamic = 'force-dynamic'
 export const metadata: Metadata = { title: 'PQR y Garantías' }
@@ -18,8 +21,17 @@ const PRIORITY: Record<string, { label: string; tone: PillTone }> = {
   BAJA: { label: 'Baja', tone: 'muted' },
 }
 
-export default async function PqrPage() {
+const TABS = [
+  { id: 'pqr', label: 'PQR y garantías' },
+  { id: 'habeas', label: 'Datos personales (habeas data)' },
+] as const
+
+export default async function PqrPage({ searchParams }: { searchParams: Promise<{ vista?: string }> }) {
   const user = await requireStaff('pqr.view', '/admin/pqr')
+  const { vista } = await searchParams
+  const tab = vista === 'habeas' ? 'habeas' : 'pqr'
+  // Solicitudes de titulares abiertas: se muestran en la pestaña aunque se esté en la otra vista.
+  const habeasAbiertas = await prisma.habeasRequest.count({ where: { status: { in: ABIERTAS } } }).catch(() => null)
   const canManage = hasPermission(user.role, 'pqr.manage')
   const scoped = isAdvisorScoped(user)
   const code = user.employeeCode ?? '__sin_codigo__'
@@ -41,7 +53,7 @@ export default async function PqrPage() {
       },
     })
   }
-  try {
+  if (tab === 'pqr') try {
     ;[rows, customers, employees] = await Promise.all([
       load(),
       canManage ? customerOptions(user) : Promise.resolve([]),
@@ -72,7 +84,7 @@ export default async function PqrPage() {
         title="PQR y Garantías"
         description={scoped ? 'PQR a su cargo y las que aún no tienen responsable.' : 'Peticiones, quejas, reclamos y garantías. Fecha límite: 15 días desde la radicación.'}
         actions={
-          canManage && customers.length > 0 ? (
+          tab === 'pqr' && canManage && customers.length > 0 ? (
             <ActionDialog
               label="Radicar PQR"
               title="Radicar PQR"
@@ -85,13 +97,33 @@ export default async function PqrPage() {
           ) : undefined
         }
       />
+      <nav aria-label="Vistas de PQR" className="flex flex-wrap gap-2">
+        {TABS.map((t) => (
+          <Link
+            key={t.id}
+            href={t.id === 'pqr' ? '/admin/pqr' : `/admin/pqr?vista=${t.id}`}
+            aria-current={tab === t.id ? 'page' : undefined}
+            className={`inline-flex items-center gap-2 rounded-full border px-4 py-1.5 text-sm font-medium transition ${tab === t.id ? 'border-transparent bg-primary text-primary-foreground' : 'bg-background hover:bg-muted'}`}
+          >
+            {t.label}
+            {t.id === 'habeas' && habeasAbiertas ? (
+              <span className={`rounded-full px-2 text-xs font-semibold ${tab === t.id ? 'bg-primary-foreground/20' : 'bg-orange-100 text-orange-700 dark:bg-orange-950 dark:text-orange-300'}`}>{habeasAbiertas}</span>
+            ) : null}
+          </Link>
+        ))}
+      </nav>
       <RoleActions
         items={[
-          { label: 'Consultar PQR', allowed: true },
-          { label: 'Radicar y cerrar PQR', allowed: canManage },
+          { label: tab === 'pqr' ? 'Consultar PQR' : 'Consultar solicitudes de titulares', allowed: true },
+          { label: tab === 'pqr' ? 'Radicar y cerrar PQR' : 'Radicar, verificar, prorrogar y responder solicitudes de titulares', allowed: canManage },
         ]}
       />
-      {failed ? (
+      {tab === 'habeas' ? (
+        <HabeasTab
+          canManage={canManage}
+          customers={canManage ? await prisma.customer.findMany({ where: { deletedAt: null }, orderBy: { code: 'asc' }, select: { id: true, code: true, name: true } }).then((l) => l.map((c) => ({ value: c.id, label: `${c.code} · ${c.name}` }))).catch(() => []) : []}
+        />
+      ) : failed ? (
         <LoadError what="las PQR" />
       ) : (
         <DataTable

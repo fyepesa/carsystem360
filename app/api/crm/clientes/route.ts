@@ -5,6 +5,7 @@ import { apiGuard, audit } from '@/lib/authz';
 import { badRequest, optText, parseBody, reqText, serverError } from '@/lib/api';
 import { createWithSerial } from '@/lib/consecutivos';
 import { CONSENT, CUSTOMER_CHANNELS, PAYMENT_TERMS } from '@/lib/catalogs';
+import { recordConsent } from '@/lib/privacidad';
 
 export const dynamic = 'force-dynamic';
 
@@ -54,7 +55,7 @@ export async function POST(req: Request) {
 
     const creditDays = d.paymentTerms === 'Crédito 15 días' ? 15 : d.paymentTerms === 'Crédito 30 días' ? 30 : null;
     const customer = await createWithSerial('cliente', async (code, tx) => {
-      return tx.customer.create({
+      const c = await tx.customer.create({
         data: {
           code,
           name: d.name,
@@ -75,6 +76,14 @@ export async function POST(req: Request) {
         },
         select: { id: true, code: true, name: true },
       });
+      // Autorización declarada por el asesor: queda en el historial (Ley 1581). Debe existir el soporte (formato, llamada, mensaje).
+      if (d.dataConsent === 'Sí' || d.dataConsent === 'No') {
+        await recordConsent(tx, {
+          customerId: c.id, purpose: 'TRATAMIENTO', status: d.dataConsent === 'Sí' ? 'OTORGADA' : 'NEGADA', channel: 'Asesor (registro de cliente)',
+          evidence: d.preferredChannel ? `Declarada por el asesor; canal ${d.preferredChannel}` : 'Declarada por el asesor', recordedBy: { id: g.user.id, name: g.user.name },
+        });
+      }
+      return c;
     });
     await audit(g.user, 'CREAR_CLIENTE', 'Customer', customer.id, { code: customer.code, name: customer.name });
     return NextResponse.json({ ok: true, id: customer.id, message: `Cliente ${customer.code} · ${customer.name} registrado.` }, { status: 201 });

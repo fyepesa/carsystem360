@@ -21,7 +21,9 @@ export function PublicShell({ children }: { children: React.ReactNode }) {
       </header>
       <main className="mx-auto w-full max-w-[1200px] flex-1 px-4 py-8">{children}</main>
       <footer className="py-6 text-center text-xs text-muted-foreground">
-        Carsystem Repuestos S.A.S. · Medellín · Sus datos se tratan conforme a la Ley 1581 de 2012.
+        Carsystem Repuestos S.A.S. · Medellín · Sus datos se tratan conforme a la Ley 1581 de 2012 ·{' '}
+        <Link href="/privacidad" className="underline hover:text-foreground">Política de tratamiento de datos</Link> ·{' '}
+        <Link href="/privacidad#solicitud" className="underline hover:text-foreground">Ejercer mis derechos</Link>
       </footer>
     </div>
   )

@@ -6,6 +6,7 @@ import { badRequest, parseBody, serverError } from '@/lib/api'
 import { clientIp, rateLimit } from '@/lib/rate-limit'
 import { verifyUnsubscribe } from '@/lib/marketing'
 import { withConsent } from '@/lib/email-marketing-rules'
+import { recordConsentSafe, requestMeta } from '@/lib/privacidad'
 
 export const dynamic = 'force-dynamic'
 
@@ -38,6 +39,7 @@ export async function POST(req: Request) {
     if (!customer) return badRequest('El enlace no es válido.', 404)
     const fecha = new Date().toISOString().slice(0, 10)
     await prisma.customer.update({ where: { id: c }, data: { commPreferences: withConsent(customer.commPreferences, tipo, 'retirado', `baja ${fecha}`) } })
+    await recordConsentSafe(prisma, { customerId: c, purpose: tipo === 'promociones' ? 'PROMOCIONES' : 'SEGUIMIENTO', status: 'REVOCADA', channel: oneClick ? 'Enlace de baja (un clic del correo)' : 'Enlace de baja', evidence: m ? `Envío ${m}` : null, ...requestMeta(req) })
     // Baja desde un envío de e-mail marketing: se cuenta en las métricas de ese envío.
     if (tipo === 'promociones' && m) await prisma.integrationEvent.create({ data: { provider: 'email', eventType: 'email.baja', status: 'OK', reference: m, payload: { cliente: c } } })
     await audit(null, tipo === 'promociones' ? 'BAJA_PROMOCIONES' : 'BAJA_SEGUIMIENTO', 'Customer', c, { cliente: customer.code, ip: clientIp(req) })
