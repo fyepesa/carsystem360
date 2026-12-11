@@ -39,3 +39,8 @@ next-env.d.ts
 *.dump
 respaldos/
 !docs/migraciones/*.sql
+
+# Pruebas E2E (Playwright)
+/playwright-report/
+/test-results/
+/blob-report/
