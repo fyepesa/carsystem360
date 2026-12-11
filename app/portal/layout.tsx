@@ -23,7 +23,7 @@ export default async function PortalLayout({ children }: { children: React.React
         </div>
       </header>
       <main className="mx-auto w-full max-w-[1200px] flex-1 px-4 py-8">{children}</main>
-      <footer className="py-6 text-center text-xs text-muted-foreground">Carsystem Repuestos S.A.S. © 2026 · Portal de clientes</footer>
+      <footer className="py-6 text-center text-xs text-muted-foreground">Carsystem Repuestos S.A.S. © 2026 · Portal de clientes · <Link href="/privacidad" className="underline">Política de datos</Link> · <Link href="/privacidad#solicitud" className="underline">Consultar, corregir o suprimir mis datos</Link></footer>
     </div>
   )
 }

@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { prisma } from '@/lib/db';
 import { sharedRateLimit, clientIp } from '@/lib/rate-limit';
 import { withConsent } from '@/lib/email-marketing-rules';
+import { recordConsent, requestMeta } from '@/lib/privacidad';
 
 export const dynamic = 'force-dynamic';
 
@@ -16,7 +17,8 @@ const schema = z.object({
     .max(100),
   phone: z.string().trim().max(30).optional(),
   city: z.string().trim().max(60).optional(),
-  dataConsent: z.boolean().optional(),
+  // Ley 1581 de 2012: sin autorización de tratamiento no se crea la cuenta (la casilla del formulario es obligatoria).
+  dataConsent: z.literal(true, { error: 'Debe autorizar el tratamiento de datos personales para crear la cuenta.' }),
   promoConsent: z.boolean().optional(),
 });
 
@@ -51,6 +53,10 @@ export async function POST(req: Request) {
         },
       });
       const u = await tx.user.create({ data: { name, email, password: hash, phone: phone || null, roleCode: 'CLIENTE', customerId: customer.id } });
+      const meta = requestMeta(req);
+      const consent = { customerId: customer.id, channel: 'Portal (registro)', ip: meta.ip, userAgent: meta.userAgent, recordedBy: { name } };
+      await recordConsent(tx, { ...consent, purpose: 'TRATAMIENTO', status: 'OTORGADA', evidence: 'Casilla de autorización del registro en el portal' });
+      await recordConsent(tx, { ...consent, purpose: 'PROMOCIONES', status: promoConsent ? 'OTORGADA' : 'NEGADA', evidence: promoConsent ? 'Casilla de promociones marcada' : 'Casilla de promociones sin marcar' });
       await tx.auditLog.create({ data: { userId: u.id, userName: name, action: 'REGISTRO_CLIENTE', entity: 'User', entityId: u.id } });
       return u;
     });

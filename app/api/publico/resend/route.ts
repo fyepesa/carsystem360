@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/db'
 import { EVENTOS, finalidadPorEvento, verifySvix, type ResendEvent } from '@/lib/resend-webhook'
 import { withConsent } from '@/lib/email-marketing-rules'
+import { recordConsentSafe } from '@/lib/privacidad'
 
 export const dynamic = 'force-dynamic'
 
@@ -57,6 +58,7 @@ export async function POST(req: Request) {
       if (c) {
         const fecha = new Date().toISOString().slice(0, 10)
         await prisma.customer.update({ where: { id: cliente }, data: { commPreferences: withConsent(c.commPreferences, finalidad, 'retirado', `marcó el correo como spam ${fecha}`) } })
+        await recordConsentSafe(prisma, { customerId: cliente, purpose: finalidad === 'promociones' ? 'PROMOCIONES' : 'SEGUIMIENTO', status: 'REVOCADA', channel: 'Queja por spam', evidence: `Correo marcado como spam${envio?.reference ? ` (${envio.reference})` : ''}`, recordedBy: { name: 'Sistema (correo)' } })
         await prisma.auditLog.create({ data: { userName: 'Sistema (correo)', action: finalidad === 'promociones' ? 'BAJA_PROMOCIONES' : 'BAJA_SEGUIMIENTO', entity: 'Customer', entityId: cliente, details: { motivo: 'queja por spam', envio: envio?.reference ?? null } } })
       }
     }
