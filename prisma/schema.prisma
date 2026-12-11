@@ -1,11 +1,11 @@
 generator client {
-    provider = "prisma-client-js"
+  provider = "prisma-client-js"
 }
 
 datasource db {
-    provider = "postgresql"
-    url       = env("DATABASE_URL")
-    directUrl = env("DIRECT_URL")
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
 }
 
 // ───────────── Seguridad y usuarios ─────────────
@@ -30,17 +30,17 @@ model User {
   updatedAt     DateTime  @updatedAt
   deletedAt     DateTime?
 
-  accounts       Account[]
-  sessions       Session[]
-  notifications  Notification[]
-  auditLogs      AuditLog[]
-  tasksAssigned  FollowUpTask[]  @relation("TaskAssignee")
-  tasksCreated   FollowUpTask[]  @relation("TaskCreator")
-  notes          CustomerNote[]
-  quotations     Quotation[]     @relation("QuotationCreator")
-  orders         Order[]         @relation("OrderCreator")
-  movements      InventoryMovement[]
-  imports        ImportBatch[]
+  accounts      Account[]
+  sessions      Session[]
+  notifications Notification[]
+  auditLogs     AuditLog[]
+  tasksAssigned FollowUpTask[]      @relation("TaskAssignee")
+  tasksCreated  FollowUpTask[]      @relation("TaskCreator")
+  notes         CustomerNote[]
+  quotations    Quotation[]         @relation("QuotationCreator")
+  orders        Order[]             @relation("OrderCreator")
+  movements     InventoryMovement[]
+  imports       ImportBatch[]
 
   @@index([roleCode])
 }
@@ -112,14 +112,14 @@ model RolePermission {
 
 /// Colaboradores identificados en el expediente (asesor_id / responsable: E02…E08)
 model Employee {
-  code        String              @id
-  label       String
-  sourceFile  String?
-  user        User?
-  quotations  Quotation[]
+  code         String            @id
+  label        String
+  sourceFile   String?
+  user         User?
+  quotations   Quotation[]
   interactions Interaction[]
-  requests    CustomerRequest[]
-  createdAt   DateTime            @default(now())
+  requests     CustomerRequest[]
+  createdAt    DateTime          @default(now())
 }
 
 // ───────────── CRM ─────────────
@@ -130,47 +130,48 @@ enum CustomerType {
 }
 
 model Customer {
-  id                String       @id @default(cuid())
-  code              String       @unique
-  name              String
-  type              CustomerType
-  documentType      String?
-  documentNumber    String?
-  contactName       String?
-  contactRole       String?
-  phone             String?
-  email             String?
-  city              String?
-  zone              String?
-  address           String?
-  preferredChannel  String?
+  id                 String       @id @default(cuid())
+  code               String       @unique
+  name               String
+  type               CustomerType
+  documentType       String?
+  documentNumber     String?
+  contactName        String?
+  contactRole        String?
+  phone              String?
+  email              String?
+  city               String?
+  zone               String?
+  address            String?
+  preferredChannel   String?
   acquisitionChannel String?
-  specialty         String?
-  paymentTerms      String?
-  creditDays        Int?
-  creditLimit       Decimal?     @db.Decimal(14, 2)
-  dataConsent       String       @default("No registrado")
-  commPreferences   String?
-  registeredAt      DateTime?
-  active            Boolean      @default(true)
-  sourceFile        String?
-  createdById       String?
-  createdAt         DateTime     @default(now())
-  updatedAt         DateTime     @updatedAt
-  deletedAt         DateTime?
+  specialty          String?
+  paymentTerms       String?
+  creditDays         Int?
+  creditLimit        Decimal?     @db.Decimal(14, 2)
+  dataConsent        String       @default("No registrado")
+  commPreferences    String?
+  registeredAt       DateTime?
+  active             Boolean      @default(true)
+  sourceFile         String?
+  createdById        String?
+  createdAt          DateTime     @default(now())
+  updatedAt          DateTime     @updatedAt
+  deletedAt          DateTime?
 
-  portalUser     User?             @relation("CustomerPortalUser")
-  vehicles       CustomerVehicle[]
-  notes          CustomerNote[]
-  interactions   Interaction[]
-  quotations     Quotation[]
-  orders         Order[]
-  requests       CustomerRequest[]
-  tasks          FollowUpTask[]
-  leads          Lead[]
-  attributions   CampaignAttribution[]
+  portalUser   User?                 @relation("CustomerPortalUser")
+  vehicles     CustomerVehicle[]
+  notes        CustomerNote[]
+  interactions Interaction[]
+  quotations   Quotation[]
+  orders       Order[]
+  requests     CustomerRequest[]
+  tasks        FollowUpTask[]
+  leads        Lead[]
+  attributions CampaignAttribution[]
 
-  thirdParty     ThirdParty?
+  thirdParty ThirdParty?
+
   @@index([type])
   @@index([name])
   @@index([phone])
@@ -289,67 +290,71 @@ model ProductCategory {
 }
 
 model Supplier {
-  id             String          @id @default(cuid())
-  name           String          @unique
-  taxId          String?
-  contactName    String?
-  phone          String?
-  email          String?
-  leadTimeDays   Int?
-  notes          String?
-  active         Boolean         @default(true)
-  sourceFile     String?
-  products       Product[]
-  purchaseOrders PurchaseOrder[]
-  warranties     Warranty[]
-  createdAt      DateTime        @default(now())
-  updatedAt      DateTime        @updatedAt
+  id               String            @id @default(cuid())
+  name             String            @unique
+  taxId            String?
+  contactName      String?
+  phone            String?
+  email            String?
+  leadTimeDays     Int?
+  notes            String?
+  active           Boolean           @default(true)
+  sourceFile       String?
+  products         Product[]
+  purchaseOrders   PurchaseOrder[]
+  warranties       Warranty[]
+  createdAt        DateTime          @default(now())
+  updatedAt        DateTime          @updatedAt
   thirdParty       ThirdParty?
   purchaseInvoices PurchaseInvoice[]
 }
 
 model Product {
-  id                    String     @id @default(cuid())
-  sku                   String     @unique
-  name                  String
-  categoryId            String
-  category              ProductCategory @relation(fields: [categoryId], references: [id])
-  brand                 String?
-  manufacturerRef       String?
-  description           String?
-  specification         String?
-  compatibilityText     String?
-  compatibilityNeedsConfirmation Boolean @default(false)
-  imageUrl              String?
-  price                 Decimal    @db.Decimal(14, 2)
-  cost                  Decimal?   @db.Decimal(14, 2)
-  taxRate               Decimal    @default(19) @db.Decimal(5, 2)
-  warrantyMonths        Int?
-  supplierId            String?
-  supplier              Supplier?  @relation(fields: [supplierId], references: [id])
-  locationId            String?
-  location              InventoryLocation? @relation(fields: [locationId], references: [id])
-  stockOnHand           Int        @default(0)
-  stockReserved         Int        @default(0)
-  minStock              Int        @default(0)
-  reorderDays           Int?
-  published             Boolean    @default(true)
-  active                Boolean    @default(true)
-  sourceFile            String?
-  createdAt             DateTime   @default(now())
-  updatedAt             DateTime   @updatedAt
-  deletedAt             DateTime?
+  id                             String             @id @default(cuid())
+  sku                            String             @unique
+  name                           String
+  categoryId                     String
+  category                       ProductCategory    @relation(fields: [categoryId], references: [id])
+  brand                          String?
+  manufacturerRef                String?
+  description                    String?
+  specification                  String?
+  compatibilityText              String?
+  compatibilityNeedsConfirmation Boolean            @default(false)
+  imageUrl                       String?
+  price                          Decimal            @db.Decimal(14, 2)
+  // Costo promedio ponderado (todas las bodegas): se recalcula en cada recepción de mercancía con costo.
+  cost                           Decimal?           @db.Decimal(14, 2)
+  taxRate                        Decimal            @default(19) @db.Decimal(5, 2)
+  warrantyMonths                 Int?
+  supplierId                     String?
+  supplier                       Supplier?          @relation(fields: [supplierId], references: [id])
+  locationId                     String?
+  location                       InventoryLocation? @relation(fields: [locationId], references: [id])
+  // Totales de todas las bodegas (suma de WarehouseStock), actualizados en la misma transacción.
+  stockOnHand                    Int                @default(0)
+  stockReserved                  Int                @default(0)
+  minStock                       Int                @default(0)
+  reorderDays                    Int?
+  published                      Boolean            @default(true)
+  active                         Boolean            @default(true)
+  sourceFile                     String?
+  createdAt                      DateTime           @default(now())
+  updatedAt                      DateTime           @updatedAt
+  deletedAt                      DateTime?
 
-  compatibilities   VehicleCompatibility[]
-  movements         InventoryMovement[]
-  countLines        InventoryCountLine[]
-  reservations      StockReservation[]
-  quotationItems    QuotationItem[]
-  orderItems        OrderItem[]
-  purchaseItems     PurchaseOrderItem[]
-  interactions      Interaction[]
-  requests          CustomerRequest[]
-  warranties        Warranty[]
+  compatibilities VehicleCompatibility[]
+  movements       InventoryMovement[]
+  countLines      InventoryCountLine[]
+  reservations    StockReservation[]
+  warehouseStocks WarehouseStock[]
+  transferItems   StockTransferItem[]
+  quotationItems  QuotationItem[]
+  orderItems      OrderItem[]
+  purchaseItems   PurchaseOrderItem[]
+  interactions    Interaction[]
+  requests        CustomerRequest[]
+  warranties      Warranty[]
 
   @@index([categoryId])
   @@index([supplierId])
@@ -386,6 +391,76 @@ model InventoryLocation {
   createdAt DateTime  @default(now())
 }
 
+// Bodega (sede o punto de almacenamiento). InventoryLocation es la ubicación física (estantería) dentro de ella.
+model Warehouse {
+  id        String   @id @default(cuid())
+  code      String   @unique
+  name      String
+  address   String?
+  city      String?
+  isMain    Boolean  @default(false)
+  active    Boolean  @default(true)
+  notes     String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  stocks         WarehouseStock[]
+  movements      InventoryMovement[]
+  reservations   StockReservation[]
+  counts         InventoryCount[]
+  purchaseOrders PurchaseOrder[]
+  orders         Order[]
+  transfersOut   StockTransfer[]     @relation("TransferFrom")
+  transfersIn    StockTransfer[]     @relation("TransferTo")
+}
+
+// Existencias por bodega. La suma de todas las bodegas es Product.stockOnHand / stockReserved.
+model WarehouseStock {
+  id          String    @id @default(cuid())
+  warehouseId String
+  warehouse   Warehouse @relation(fields: [warehouseId], references: [id])
+  productId   String
+  product     Product   @relation(fields: [productId], references: [id])
+  onHand      Int       @default(0)
+  reserved    Int       @default(0)
+  updatedAt   DateTime  @default(now()) @updatedAt
+
+  @@unique([warehouseId, productId])
+  @@index([productId])
+}
+
+model StockTransfer {
+  id              String              @id @default(cuid())
+  number          String              @unique
+  fromWarehouseId String
+  fromWarehouse   Warehouse           @relation("TransferFrom", fields: [fromWarehouseId], references: [id])
+  toWarehouseId   String
+  toWarehouse     Warehouse           @relation("TransferTo", fields: [toWarehouseId], references: [id])
+  status          String              @default("COMPLETADO")
+  notes           String?
+  userId          String?
+  userName        String?
+  items           StockTransferItem[]
+  movements       InventoryMovement[]
+  createdAt       DateTime            @default(now())
+
+  @@index([fromWarehouseId])
+  @@index([toWarehouseId])
+  @@index([createdAt])
+}
+
+model StockTransferItem {
+  id         String        @id @default(cuid())
+  transferId String
+  transfer   StockTransfer @relation(fields: [transferId], references: [id], onDelete: Cascade)
+  productId  String
+  product    Product       @relation(fields: [productId], references: [id])
+  quantity   Int
+
+  @@index([transferId])
+  @@index([productId])
+}
+
 enum MovementType {
   SALDO_INICIAL
   ENTRADA
@@ -395,28 +470,41 @@ enum MovementType {
   RESERVA
   LIBERACION
   DEVOLUCION
+  TRASLADO_SALIDA
+  TRASLADO_ENTRADA
 }
 
 model InventoryMovement {
-  id            String       @id @default(cuid())
-  productId     String
-  product       Product      @relation(fields: [productId], references: [id])
-  type          MovementType
-  quantity      Int
-  onHandAfter   Int
-  reservedAfter Int
-  reason        String
-  documentRef   String?
-  orderId       String?
-  order         Order?       @relation(fields: [orderId], references: [id])
-  purchaseOrderId String?
-  purchaseOrder PurchaseOrder? @relation(fields: [purchaseOrderId], references: [id])
-  userId        String?
-  user          User?        @relation(fields: [userId], references: [id])
-  sourceFile    String?
-  createdAt     DateTime     @default(now())
+  id                   String         @id @default(cuid())
+  productId            String
+  product              Product        @relation(fields: [productId], references: [id])
+  type                 MovementType
+  quantity             Int
+  onHandAfter          Int
+  reservedAfter        Int
+  reason               String
+  documentRef          String?
+  orderId              String?
+  order                Order?         @relation(fields: [orderId], references: [id])
+  purchaseOrderId      String?
+  purchaseOrder        PurchaseOrder? @relation(fields: [purchaseOrderId], references: [id])
+  userId               String?
+  user                 User?          @relation(fields: [userId], references: [id])
+  sourceFile           String?
+  // Bodega afectada (null en movimientos anteriores a multibodega = bodega principal).
+  warehouseId          String?
+  warehouse            Warehouse?     @relation(fields: [warehouseId], references: [id])
+  // Existencias de esa bodega después del movimiento.
+  warehouseOnHandAfter Int?
+  // Costo unitario del movimiento y costo promedio del producto después de él (kardex valorizado).
+  unitCost             Decimal?       @db.Decimal(14, 2)
+  avgCostAfter         Decimal?       @db.Decimal(14, 2)
+  transferId           String?
+  transfer             StockTransfer? @relation(fields: [transferId], references: [id])
+  createdAt            DateTime       @default(now())
 
   @@index([productId, createdAt])
+  @@index([warehouseId, createdAt])
   @@index([type])
   @@index([orderId])
   @@index([createdAt])
@@ -430,6 +518,8 @@ model InventoryCount {
   notes       String?
   sourceFile  String?
   createdById String?
+  warehouseId String?
+  warehouse   Warehouse?           @relation(fields: [warehouseId], references: [id])
   lines       InventoryCountLine[]
   createdAt   DateTime             @default(now())
   updatedAt   DateTime             @updatedAt
@@ -478,6 +568,8 @@ model StockReservation {
   orderId     String
   order       Order             @relation(fields: [orderId], references: [id])
   orderItemId String?
+  warehouseId String?
+  warehouse   Warehouse?        @relation(fields: [warehouseId], references: [id])
   quantity    Int
   status      ReservationStatus @default(ACTIVA)
   releasedAt  DateTime?
@@ -535,14 +627,14 @@ model Quotation {
   updatedAt      DateTime        @updatedAt
   deletedAt      DateTime?
 
-  items         QuotationItem[]
-  history       QuotationStatusHistory[]
-  tasks         FollowUpTask[]
-  order         Order?
-  interactions  Interaction[]
-  requests      CustomerRequest[]
-  lead          Lead?
-  attributions  CampaignAttribution[]
+  items        QuotationItem[]
+  history      QuotationStatusHistory[]
+  tasks        FollowUpTask[]
+  order        Order?
+  interactions Interaction[]
+  requests     CustomerRequest[]
+  lead         Lead?
+  attributions CampaignAttribution[]
 
   @@index([date])
   @@index([status])
@@ -552,19 +644,19 @@ model Quotation {
 }
 
 model QuotationItem {
-  id                 String    @id @default(cuid())
-  quotationId        String
-  quotation          Quotation @relation(fields: [quotationId], references: [id], onDelete: Cascade)
-  productId          String
-  product            Product   @relation(fields: [productId], references: [id])
-  description        String
-  quantity           Int
-  unitPrice          Decimal   @db.Decimal(14, 2)
-  discountPct        Decimal   @default(0) @db.Decimal(5, 2)
-  lineTotal          Decimal   @db.Decimal(14, 2)
-  compatibilityStatus String   @default("POR_CONFIRMAR")
-  availableAtQuote   Int?
-  createdAt          DateTime  @default(now())
+  id                  String    @id @default(cuid())
+  quotationId         String
+  quotation           Quotation @relation(fields: [quotationId], references: [id], onDelete: Cascade)
+  productId           String
+  product             Product   @relation(fields: [productId], references: [id])
+  description         String
+  quantity            Int
+  unitPrice           Decimal   @db.Decimal(14, 2)
+  discountPct         Decimal   @default(0) @db.Decimal(5, 2)
+  lineTotal           Decimal   @db.Decimal(14, 2)
+  compatibilityStatus String    @default("POR_CONFIRMAR")
+  availableAtQuote    Int?
+  createdAt           DateTime  @default(now())
 
   @@index([quotationId])
   @@index([productId])
@@ -638,33 +730,36 @@ enum OrderStatus {
 }
 
 model Order {
-  id            String      @id @default(cuid())
-  number        String      @unique
-  date          DateTime
-  quotationId   String?     @unique
-  quotation     Quotation?  @relation(fields: [quotationId], references: [id])
-  customerId    String?
-  customer      Customer?   @relation(fields: [customerId], references: [id])
-  status        OrderStatus @default(PENDIENTE)
-  channel       String?
-  isDirectSale  Boolean     @default(false)
-  subtotal      Decimal     @default(0) @db.Decimal(14, 2)
-  discount      Decimal     @default(0) @db.Decimal(14, 2)
-  tax           Decimal     @default(0) @db.Decimal(14, 2)
-  total         Decimal     @default(0) @db.Decimal(14, 2)
-  paidAmount    Decimal     @default(0) @db.Decimal(14, 2)
-  paymentStatus String      @default("PENDIENTE")
+  id              String      @id @default(cuid())
+  number          String      @unique
+  date            DateTime
+  quotationId     String?     @unique
+  quotation       Quotation?  @relation(fields: [quotationId], references: [id])
+  customerId      String?
+  customer        Customer?   @relation(fields: [customerId], references: [id])
+  status          OrderStatus @default(PENDIENTE)
+  channel         String?
+  isDirectSale    Boolean     @default(false)
+  subtotal        Decimal     @default(0) @db.Decimal(14, 2)
+  discount        Decimal     @default(0) @db.Decimal(14, 2)
+  tax             Decimal     @default(0) @db.Decimal(14, 2)
+  total           Decimal     @default(0) @db.Decimal(14, 2)
+  paidAmount      Decimal     @default(0) @db.Decimal(14, 2)
+  paymentStatus   String      @default("PENDIENTE")
   deliveryAddress String?
-  notes         String?
-  cancelReason  String?
-  isHistorical  Boolean     @default(false)
-  sourceRef     String?
-  sourceFile    String?
-  createdById   String?
-  createdBy     User?       @relation("OrderCreator", fields: [createdById], references: [id])
-  deliveredAt   DateTime?
-  createdAt     DateTime    @default(now())
-  updatedAt     DateTime    @updatedAt
+  notes           String?
+  cancelReason    String?
+  isHistorical    Boolean     @default(false)
+  sourceRef       String?
+  sourceFile      String?
+  createdById     String?
+  createdBy       User?       @relation("OrderCreator", fields: [createdById], references: [id])
+  deliveredAt     DateTime?
+  // Bodega que reserva y despacha el pedido (null = bodega principal).
+  warehouseId     String?
+  warehouse       Warehouse?  @relation(fields: [warehouseId], references: [id])
+  createdAt       DateTime    @default(now())
+  updatedAt       DateTime    @updatedAt
 
   items        OrderItem[]
   payments     Payment[]
@@ -677,6 +772,7 @@ model Order {
   attributions CampaignAttribution[]
 
   salesInvoices SalesInvoice[]
+
   @@index([date])
   @@index([status])
   @@index([customerId])
@@ -744,25 +840,29 @@ model PurchaseOrder {
   authorizedBy String?
   authorizedAt DateTime?
   receivedAt   DateTime?
+  // Bodega de destino de la mercancía (null = bodega principal).
+  warehouseId  String?
+  warehouse    Warehouse?          @relation(fields: [warehouseId], references: [id])
   items        PurchaseOrderItem[]
   movements    InventoryMovement[]
   createdAt    DateTime            @default(now())
   updatedAt    DateTime            @updatedAt
 
   purchaseInvoices PurchaseInvoice[]
+
   @@index([supplierId])
   @@index([status])
 }
 
 model PurchaseOrderItem {
-  id              String        @id @default(cuid())
-  purchaseOrderId String
-  purchaseOrder   PurchaseOrder @relation(fields: [purchaseOrderId], references: [id], onDelete: Cascade)
-  productId       String
-  product         Product       @relation(fields: [productId], references: [id])
-  quantity        Int
-  quantityReceived Int          @default(0)
-  unitCost        Decimal       @db.Decimal(14, 2)
+  id               String        @id @default(cuid())
+  purchaseOrderId  String
+  purchaseOrder    PurchaseOrder @relation(fields: [purchaseOrderId], references: [id], onDelete: Cascade)
+  productId        String
+  product          Product       @relation(fields: [productId], references: [id])
+  quantity         Int
+  quantityReceived Int           @default(0)
+  unitCost         Decimal       @db.Decimal(14, 2)
 
   @@index([purchaseOrderId])
   @@index([productId])
@@ -771,27 +871,27 @@ model PurchaseOrderItem {
 // ───────────── Logística ─────────────
 
 model DeliveryRoute {
-  id         String     @id @default(cuid())
-  name       String
-  date       DateTime
-  shift      String
-  departure  String
-  courier    String?
-  status     String     @default("PROGRAMADA")
+  id                String     @id @default(cuid())
+  name              String
+  date              DateTime
+  shift             String
+  departure         String
+  courier           String?
+  status            String     @default("PROGRAMADA")
   // Mapa y rutas: salida georreferenciada, capacidad del vehículo y resultado de la optimización.
   departureLat      Float?
   departureLng      Float?
-  vehicleCapacityKg Decimal?  @db.Decimal(8, 2)
-  vehicleCapacityM3 Decimal?  @db.Decimal(8, 3)
+  vehicleCapacityKg Decimal?   @db.Decimal(8, 2)
+  vehicleCapacityM3 Decimal?   @db.Decimal(8, 3)
   distanceKm        Float?
   durationMin       Int?
   optimizer         String?
   optimizedAt       DateTime?
   routeGeometry     String?
   aiNotes           String?
-  deliveries Delivery[]
-  createdAt  DateTime   @default(now())
-  updatedAt  DateTime   @updatedAt
+  deliveries        Delivery[]
+  createdAt         DateTime   @default(now())
+  updatedAt         DateTime   @updatedAt
 
   @@index([date])
 }
@@ -955,17 +1055,17 @@ model CustomerRequest {
 }
 
 model Warranty {
-  id            String          @id @default(cuid())
-  requestId     String          @unique
-  request       CustomerRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
-  productId     String?
-  product       Product?        @relation(fields: [productId], references: [id])
-  supplierId    String?
-  supplier      Supplier?       @relation(fields: [supplierId], references: [id])
-  status        String          @default("EN_REVISION")
-  supplierNote  String?
-  createdAt     DateTime        @default(now())
-  updatedAt     DateTime        @updatedAt
+  id           String          @id @default(cuid())
+  requestId    String          @unique
+  request      CustomerRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  productId    String?
+  product      Product?        @relation(fields: [productId], references: [id])
+  supplierId   String?
+  supplier     Supplier?       @relation(fields: [supplierId], references: [id])
+  status       String          @default("EN_REVISION")
+  supplierNote String?
+  createdAt    DateTime        @default(now())
+  updatedAt    DateTime        @updatedAt
 
   @@index([productId])
   @@index([supplierId])

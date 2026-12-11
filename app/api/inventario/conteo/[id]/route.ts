@@ -4,6 +4,7 @@ import { prisma } from '@/lib/db'
 import { apiGuard, audit } from '@/lib/authz'
 import { hasPermission } from '@/lib/rbac'
 import { badRequest, parseBody, reqText, serverError } from '@/lib/api'
+import { FlowError, adjustStock } from '@/lib/stock'
 
 export const dynamic = 'force-dynamic'
 
@@ -40,7 +41,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
     const out = await prisma.$transaction(async (tx) => {
       const line = await tx.inventoryCountLine.findUnique({
         where: { id },
-        select: { id: true, status: true, difference: true, systemQty: true, physicalQty: true, countId: true, resolutionNote: true, product: { select: { id: true, sku: true } } },
+        select: { id: true, status: true, difference: true, systemQty: true, physicalQty: true, countId: true, resolutionNote: true, count: { select: { warehouseId: true } }, product: { select: { id: true, sku: true } } },
       })
       if (!line) throw new CountError('La línea de conteo no existe.')
       const stamp = new Date().toLocaleString('es-CO', { timeZone: 'America/Bogota', dateStyle: 'short', timeStyle: 'short' })
@@ -60,28 +61,17 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
       const prev = line.resolutionNote ? `${line.resolutionNote}\n` : ''
       let message = `Diferencia de ${line.product.sku} justificada. El stock no cambia.`
       if (d.decision === 'AJUSTE_AUTORIZADO' && line.difference !== 0) {
-        const updated = await tx.product.update({
-          where: { id: line.product.id },
-          data: { stockOnHand: { increment: line.difference } },
-          select: { stockOnHand: true, stockReserved: true },
+        // El ajuste se aplica en la bodega del conteo (los conteos anteriores a multibodega: bodega principal).
+        // Sale o entra al costo promedio vigente; Contabilidad lo registra como sobrante o faltante.
+        const updated = await adjustStock(tx, {
+          productId: line.product.id, warehouseId: line.count.warehouseId, delta: line.difference,
+          type: line.difference > 0 ? 'AJUSTE_POSITIVO' : 'AJUSTE_NEGATIVO',
+          reason: `Ajuste autorizado por conteo físico: ${d.note}`, documentRef: `CONTEO-LINEA-${line.id}`,
+        }, g.user).catch((e: unknown) => {
+          if (e instanceof FlowError) throw new CountError(`El ajuste no se puede aplicar: ${e.message} Revise los movimientos posteriores al conteo.`)
+          throw e
         })
-        if (updated.stockOnHand < 0 || updated.stockOnHand < updated.stockReserved) {
-          throw new CountError(`El ajuste dejaría el stock de ${line.product.sku} por debajo de lo reservado o en negativo. Revise los movimientos posteriores al conteo.`)
-        }
-        await tx.inventoryMovement.create({
-          data: {
-            productId: line.product.id,
-            type: line.difference > 0 ? 'AJUSTE_POSITIVO' : 'AJUSTE_NEGATIVO',
-            quantity: Math.abs(line.difference),
-            onHandAfter: updated.stockOnHand,
-            reservedAfter: updated.stockReserved,
-            reason: `Ajuste autorizado por conteo físico: ${d.note}`,
-            documentRef: `CONTEO-LINEA-${line.id}`,
-            userId: g.user.id,
-            sourceFile: 'crm',
-          },
-        })
-        message = `Ajuste autorizado: ${line.product.sku} ${line.difference > 0 ? '+' : ''}${line.difference} u. Stock actual: ${updated.stockOnHand}.`
+        message = `Ajuste autorizado: ${line.product.sku} ${line.difference > 0 ? '+' : ''}${line.difference} u. Stock en ${updated.warehouse}: ${updated.warehouseOnHand}.`
       }
       await tx.inventoryCountLine.update({
         where: { id },

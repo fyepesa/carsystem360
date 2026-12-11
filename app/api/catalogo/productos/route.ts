@@ -3,6 +3,7 @@ import { z } from 'zod'
 import { prisma } from '@/lib/db'
 import { apiGuard, audit } from '@/lib/authz'
 import { badRequest, optText, parseBody, reqText, serverError } from '@/lib/api'
+import { FlowError, adjustStock } from '@/lib/stock'
 
 export const dynamic = 'force-dynamic'
 
@@ -21,6 +22,7 @@ const schema = z.object({
   cost: z.coerce.number().min(0, { message: 'El costo no puede ser negativo.' }).max(1_000_000_000).optional(),
   taxRate: z.coerce.number().min(0).max(100).default(19),
   minStock: z.coerce.number().int({ message: 'El mínimo debe ser entero.' }).min(0).max(1_000_000).default(0),
+  warehouseId: optText(40),
   initialStock: z.coerce.number().int({ message: 'El stock debe ser entero.' }).min(0).max(1_000_000).default(0),
   published: yesNo('si'),
   active: yesNo('si'),
@@ -50,23 +52,20 @@ export async function POST(req: Request) {
           sku: d.sku, name: d.name, categoryId: d.categoryId, brand: d.brand ?? null, supplierId: d.supplierId ?? null,
           description: d.description ?? null, compatibilityText: d.compatibilityText ?? null,
           price: d.price, cost: d.cost ?? null, taxRate: d.taxRate, minStock: d.minStock,
-          stockOnHand: d.initialStock, published: d.published, active: d.active, sourceFile: 'crm',
+          stockOnHand: 0, published: d.published, active: d.active, sourceFile: 'crm',
         },
         select: { id: true, sku: true },
       })
       if (d.initialStock > 0) {
-        await tx.inventoryMovement.create({
-          data: {
-            productId: product.id, type: 'SALDO_INICIAL', quantity: d.initialStock, onHandAfter: d.initialStock, reservedAfter: 0,
-            reason: 'Stock inicial al crear el producto', userId: g.user.id, sourceFile: 'crm',
-          },
-        })
+        // El saldo inicial entra a la bodega indicada (o la principal) al costo registrado.
+        await adjustStock(tx, { productId: product.id, warehouseId: d.warehouseId, delta: d.initialStock, type: 'SALDO_INICIAL', reason: 'Stock inicial al crear el producto' }, g.user)
       }
       return product
     })
     await audit(g.user, 'CREAR_PRODUCTO', 'Product', created.id, { sku: created.sku, nombre: d.name, precio: d.price, stockInicial: d.initialStock })
     return NextResponse.json({ message: `Producto ${created.sku} creado.` }, { status: 201 })
   } catch (e) {
+    if (e instanceof FlowError) return badRequest(e.message, e.status)
     return serverError('Error creando producto', e)
   }
 }

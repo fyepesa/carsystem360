@@ -18,7 +18,8 @@ function cop(n: number): string {
 const pct = (n: number) => `${(n * 100).toLocaleString('es-CO', { maximumFractionDigits: 1 })} %`
 
 // Ventas = líneas de pedidos no cancelados ni devueltos, valor sin IVA. Costo = cantidad × costo guardado en la línea al vender
-// (OrderItem.unitCost); si una línea no lo tiene, se usa el costo actual del catálogo.
+// (OrderItem.unitCost: costo promedio ponderado vigente al despachar); si una línea no lo tiene, se usa el costo
+// promedio actual del producto. El inventario se valoriza a costo promedio, total y por bodega.
 const VALID = `o.status::text NOT IN ('CANCELADO','DEVUELTO')`
 
 export async function GET() {
@@ -26,7 +27,7 @@ export async function GET() {
   if (!g.ok) return g.response
 
   try {
-    const [monthly, categories, products, customers, campaigns, stock, orders] = await Promise.all([
+    const [monthly, categories, products, customers, campaigns, stock, orders, byWarehouse] = await Promise.all([
       prisma.$queryRawUnsafe<{ m: string; v: number; c: number; nocost: number }[]>(`
         SELECT to_char(o.date - interval '5 hours', 'YYYY-MM') AS m,
                coalesce(sum(oi."lineTotal"), 0)::float8 AS v,
@@ -60,6 +61,10 @@ export async function GET() {
         orderBy: { sku: 'asc' },
       }),
       prisma.$queryRawUnsafe<{ n: number }[]>(`SELECT count(*)::int AS n FROM "Order" o WHERE ${VALID}`),
+      prisma.$queryRawUnsafe<{ name: string; u: number; v: number }[]>(`
+        SELECT w.name, coalesce(sum(ws."onHand"), 0)::int AS u, coalesce(sum(ws."onHand" * coalesce(p.cost, 0)), 0)::float8 AS v
+        FROM "Warehouse" w LEFT JOIN "WarehouseStock" ws ON ws."warehouseId" = w.id LEFT JOIN "Product" p ON p.id = ws."productId" AND p."deletedAt" IS NULL
+        WHERE w.active GROUP BY w.id, w.name, w."isMain" ORDER BY w."isMain" DESC, w.name`).catch(() => [] as { name: string; u: number; v: number }[]),
     ])
 
     const sales = monthly.reduce((s, r) => s + num(r.v), 0)
@@ -127,7 +132,7 @@ export async function GET() {
           campaigns: paid.length
             ? `Las campañas pagadas invirtieron ${cop(paidInv)} y se les atribuyen ${cop(paidSales)} en ventas (atribución según archivo de campañas).`
             : 'No hay campañas con inversión registrada.',
-          stock: `${toReorder} de ${stockRows.length} productos están en o por debajo del stock mínimo disponible (stock del sistema, sin ajustes por conteo).`,
+          stock: `${toReorder} de ${stockRows.length} productos están en o por debajo del stock mínimo disponible (stock del sistema, sin ajustes por conteo). Inventario a costo promedio: ${cop(invCost)}${byWarehouse.length > 1 ? ` (${byWarehouse.map((w) => `${w.name} ${cop(num(w.v))}`).join(' · ')})` : ''}.`,
           nocost: noCostLines,
         },
       ],

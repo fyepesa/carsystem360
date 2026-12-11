@@ -24,8 +24,9 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     }
     if (q.status !== 'ACEPTADA') return badRequest('Solo se pueden convertir cotizaciones en estado Aceptada.', 409)
 
-    const raw = (await readJson(req)) as { confirmarCredito?: unknown } | null
-    const result = await prisma.$transaction((tx) => convertQuotation(tx, q.id, g.user, 'ACEPTADA', { confirmarCredito: raw?.confirmarCredito === true }))
+    const raw = (await readJson(req)) as { confirmarCredito?: unknown; warehouseId?: unknown } | null
+    const warehouseId = typeof raw?.warehouseId === 'string' && raw.warehouseId.trim() ? raw.warehouseId.trim() : null
+    const result = await prisma.$transaction((tx) => convertQuotation(tx, q.id, g.user, 'ACEPTADA', { confirmarCredito: raw?.confirmarCredito === true, warehouseId }))
     await audit(g.user, 'CONVERTIR_COTIZACION', 'Order', result.id, { pedido: result.number, cotizacion: q.number })
     if (result.credit?.warning) await audit(g.user, 'VENTA_CON_RIESGO_CREDITO', 'Order', result.id, { numero: result.number, saldo: result.credit.balance, cupo: result.credit.limit, vencido: result.credit.overdueAmount })
     await alertReorder(result.productIds)
