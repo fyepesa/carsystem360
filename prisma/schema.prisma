@@ -170,6 +170,7 @@ model Customer {
   leads          Lead[]
   attributions   CampaignAttribution[]
 
+  thirdParty     ThirdParty?
   @@index([type])
   @@index([name])
   @@index([phone])
@@ -303,6 +304,8 @@ model Supplier {
   warranties     Warranty[]
   createdAt      DateTime        @default(now())
   updatedAt      DateTime        @updatedAt
+  thirdParty       ThirdParty?
+  purchaseInvoices PurchaseInvoice[]
 }
 
 model Product {
@@ -673,6 +676,7 @@ model Order {
   requests     CustomerRequest[]
   attributions CampaignAttribution[]
 
+  salesInvoices SalesInvoice[]
   @@index([date])
   @@index([status])
   @@index([customerId])
@@ -745,6 +749,7 @@ model PurchaseOrder {
   createdAt    DateTime            @default(now())
   updatedAt    DateTime            @updatedAt
 
+  purchaseInvoices PurchaseInvoice[]
   @@index([supplierId])
   @@index([status])
 }
@@ -1040,4 +1045,303 @@ model ImportBatch {
   createdAt        DateTime @default(now())
 
   @@index([entity, createdAt])
+}
+
+// ───────────── Contabilidad y facturación (Fase B) ─────────────
+// Tablas nuevas y aditivas: no cambian columnas existentes. Script: docs/migraciones/2026-12-11-contabilidad.sql
+
+/// Plan Único de Cuentas (Decreto 2650 de 1993) editable. Solo las cuentas sin subcuentas reciben movimiento.
+model LedgerAccount {
+  id                 String        @id @default(cuid())
+  code               String        @unique
+  name               String
+  /// DEBITO o CREDITO
+  nature             String
+  /// 1 clase, 2 grupo, 4 cuenta, 6 subcuenta, 8+ auxiliar (número de dígitos)
+  level              Int
+  parentCode         String?
+  requiresThirdParty Boolean       @default(false)
+  isSystem           Boolean       @default(false)
+  active             Boolean       @default(true)
+  description        String?
+  lines              JournalLine[]
+  createdAt          DateTime      @default(now())
+  updatedAt          DateTime      @updatedAt
+
+  @@index([parentCode])
+}
+
+/// Terceros (clientes, proveedores, empleados, entidades) con NIT y dígito de verificación.
+model ThirdParty {
+  id                     String            @id @default(cuid())
+  /// NIT, CC, CE, PAS, NIT_EXT, TI, PEP, PPT
+  documentType           String
+  documentNumber         String
+  dv                     String?
+  name                   String
+  /// NATURAL o JURIDICA
+  personType             String            @default("JURIDICA")
+  /// RESPONSABLE_IVA o NO_RESPONSABLE_IVA
+  vatRegime              String            @default("RESPONSABLE_IVA")
+  isDeclarant            Boolean           @default(true)
+  isWithholdingAgent     Boolean           @default(false)
+  isSelfWithholder       Boolean           @default(false)
+  isLargeTaxpayer        Boolean           @default(false)
+  isSimpleRegime         Boolean           @default(false)
+  /// Responsabilidades fiscales RUT (p. ej. O-13, O-15, O-23, O-47, R-99-PN), separadas por coma
+  fiscalResponsibilities String?
+  email                  String?
+  phone                  String?
+  address                String?
+  city                   String?
+  /// Código DIVIPOLA del municipio (5 dígitos)
+  cityCode               String?
+  roles                  String            @default("")
+  customerId             String?           @unique
+  customer               Customer?         @relation(fields: [customerId], references: [id])
+  supplierId             String?           @unique
+  supplier               Supplier?         @relation(fields: [supplierId], references: [id])
+  active                 Boolean           @default(true)
+  lines                  JournalLine[]
+  salesInvoices          SalesInvoice[]
+  purchaseInvoices       PurchaseInvoice[]
+  createdAt              DateTime          @default(now())
+  updatedAt              DateTime          @updatedAt
+
+  @@unique([documentType, documentNumber])
+  @@index([name])
+}
+
+/// Comprobante contable (encabezado). Partida doble: suma débitos = suma créditos.
+model JournalEntry {
+  id          String        @id @default(cuid())
+  /// FV factura de venta, NC/ND notas, RC recibo de caja, FC factura de compra, CE egreso, CC contable manual, CI cierre, SI saldos iniciales
+  type        String
+  number      Int
+  date        DateTime
+  /// AAAA-MM
+  period      String
+  description String
+  /// CONTABILIZADO o ANULADO
+  status      String        @default("CONTABILIZADO")
+  /// Documento de origen: FACTURA, NOTA, PAGO, COMPRA, PAGO_PROVEEDOR, MANUAL, CIERRE
+  sourceType  String?
+  sourceId    String?
+  /// Llave de idempotencia: un documento de origen genera un solo comprobante
+  sourceKey   String?       @unique
+  documentRef String?
+  totalDebit  Decimal       @default(0) @db.Decimal(16, 2)
+  totalCredit Decimal       @default(0) @db.Decimal(16, 2)
+  createdById String?
+  userName    String?
+  voidedAt    DateTime?
+  voidReason  String?
+  lines       JournalLine[]
+  createdAt   DateTime      @default(now())
+
+  @@unique([type, number])
+  @@index([period])
+  @@index([date])
+  @@index([sourceType, sourceId])
+}
+
+model JournalLine {
+  id           String        @id @default(cuid())
+  entryId      String
+  entry        JournalEntry  @relation(fields: [entryId], references: [id], onDelete: Cascade)
+  accountId    String
+  account      LedgerAccount @relation(fields: [accountId], references: [id])
+  thirdPartyId String?
+  thirdParty   ThirdParty?   @relation(fields: [thirdPartyId], references: [id])
+  description  String?
+  debit        Decimal       @default(0) @db.Decimal(16, 2)
+  credit       Decimal       @default(0) @db.Decimal(16, 2)
+  /// Base gravable de las líneas de impuestos y retenciones
+  taxBase      Decimal?      @db.Decimal(16, 2)
+  costCenter   String?
+
+  @@index([entryId])
+  @@index([accountId])
+  @@index([thirdPartyId])
+}
+
+/// Periodos contables mensuales. Un periodo CERRADO no admite comprobantes nuevos ni anulaciones.
+model AccountingPeriod {
+  period    String    @id
+  year      Int
+  month     Int
+  status    String    @default("ABIERTO")
+  closedAt  DateTime?
+  closedBy  String?
+  updatedAt DateTime  @updatedAt
+}
+
+/// Impuestos y retenciones parametrizables (tarifa y base mínima en UVT).
+model TaxRule {
+  id               String   @id @default(cuid())
+  code             String   @unique
+  /// IVA, RETEFUENTE, RETEIVA, RETEICA
+  kind             String
+  name             String
+  /// Porcentaje (p. ej. 2.5 = 2,5 %; ReteICA 0.966 = 9,66 por mil)
+  rate             Decimal  @db.Decimal(9, 4)
+  /// Tarifa para terceros no declarantes (retención en la fuente)
+  rateNonDeclarant Decimal? @db.Decimal(9, 4)
+  baseUvt          Decimal  @default(0) @db.Decimal(9, 2)
+  /// COMPRAS, SERVICIOS, HONORARIOS, ARRENDAMIENTOS, VENTAS, TODOS
+  concept          String   @default("COMPRAS")
+  accountCode      String
+  legalRef         String?
+  active           Boolean  @default(true)
+  updatedAt        DateTime @updatedAt
+}
+
+/// Resolución de numeración DIAN (factura electrónica, notas, documento soporte).
+model InvoiceResolution {
+  id               String         @id @default(cuid())
+  /// FACTURA, NOTA_CREDITO, NOTA_DEBITO, DOCUMENTO_SOPORTE
+  documentKind     String
+  resolutionNumber String
+  prefix           String
+  rangeFrom        Int
+  rangeTo          Int
+  nextNumber       Int
+  validFrom        DateTime
+  validTo          DateTime
+  /// PRUEBAS (habilitación) o PRODUCCION
+  environment      String         @default("PRUEBAS")
+  /// Clave técnica de la resolución (la entrega la DIAN; se usa para el CUFE). Nunca se muestra completa.
+  technicalKey     String?
+  active           Boolean        @default(true)
+  invoices         SalesInvoice[]
+  createdAt        DateTime       @default(now())
+  updatedAt        DateTime       @updatedAt
+
+  @@index([documentKind, active])
+}
+
+/// Factura electrónica de venta y notas crédito/débito.
+model SalesInvoice {
+  id             String             @id @default(cuid())
+  /// FACTURA, NOTA_CREDITO, NOTA_DEBITO
+  kind           String             @default("FACTURA")
+  prefix         String
+  number         Int
+  fullNumber     String             @unique
+  resolutionId   String?
+  resolution     InvoiceResolution? @relation(fields: [resolutionId], references: [id])
+  orderId        String?
+  order          Order?             @relation(fields: [orderId], references: [id])
+  thirdPartyId   String
+  thirdParty     ThirdParty         @relation(fields: [thirdPartyId], references: [id])
+  referenceId    String?
+  reference      SalesInvoice?      @relation("InvoiceNotes", fields: [referenceId], references: [id])
+  notes          SalesInvoice[]     @relation("InvoiceNotes")
+  /// Código de concepto DIAN de la nota (p. ej. 2 = anulación)
+  noteConcept    String?
+  noteReason     String?
+  issueDate      DateTime
+  dueDate        DateTime?
+  /// CONTADO o CREDITO
+  paymentForm    String             @default("CONTADO")
+  paymentMeans   String?
+  subtotal       Decimal            @default(0) @db.Decimal(16, 2)
+  discount       Decimal            @default(0) @db.Decimal(16, 2)
+  taxBase        Decimal            @default(0) @db.Decimal(16, 2)
+  vat            Decimal            @default(0) @db.Decimal(16, 2)
+  total          Decimal            @default(0) @db.Decimal(16, 2)
+  /// Retenciones que el cliente informa haber practicado (se registran al recibir el pago)
+  withholdings   Decimal            @default(0) @db.Decimal(16, 2)
+  /// EMITIDA, ACEPTADA, RECHAZADA, ERROR, ANULADA
+  status         String             @default("EMITIDA")
+  environment    String             @default("PRUEBAS")
+  provider       String             @default("simulado")
+  providerRef    String?
+  cufe           String?
+  qrData         String?
+  dianStatus     String?
+  dianMessage    String?
+  payload        Json?
+  sentAt         DateTime?
+  journalEntryId String?
+  createdById    String?
+  userName       String?
+  lines          SalesInvoiceLine[]
+  createdAt      DateTime           @default(now())
+  updatedAt      DateTime           @updatedAt
+
+  @@unique([prefix, number])
+  @@index([orderId])
+  @@index([thirdPartyId])
+  @@index([issueDate])
+}
+
+model SalesInvoiceLine {
+  id          String       @id @default(cuid())
+  invoiceId   String
+  invoice     SalesInvoice @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  productId   String?
+  sku         String?
+  description String
+  quantity    Decimal      @db.Decimal(14, 2)
+  unitPrice   Decimal      @db.Decimal(16, 2)
+  discountPct Decimal      @default(0) @db.Decimal(5, 2)
+  base        Decimal      @db.Decimal(16, 2)
+  taxRate     Decimal      @default(0) @db.Decimal(5, 2)
+  taxAmount   Decimal      @default(0) @db.Decimal(16, 2)
+  unitCost    Decimal?     @db.Decimal(16, 2)
+
+  @@index([invoiceId])
+}
+
+/// Cuentas por pagar: factura del proveedor (o documento soporte) y su liquidación de impuestos.
+model PurchaseInvoice {
+  id              String            @id @default(cuid())
+  supplierId      String
+  supplier        Supplier          @relation(fields: [supplierId], references: [id])
+  thirdPartyId    String
+  thirdParty      ThirdParty        @relation(fields: [thirdPartyId], references: [id])
+  purchaseOrderId String?
+  purchaseOrder   PurchaseOrder?    @relation(fields: [purchaseOrderId], references: [id])
+  supplierNumber  String
+  /// INVENTARIO, SERVICIOS, HONORARIOS, ARRENDAMIENTOS, GASTO
+  concept         String            @default("INVENTARIO")
+  expenseAccount  String?
+  issueDate       DateTime
+  dueDate         DateTime?
+  subtotal        Decimal           @db.Decimal(16, 2)
+  vat             Decimal           @default(0) @db.Decimal(16, 2)
+  retefuente      Decimal           @default(0) @db.Decimal(16, 2)
+  reteiva         Decimal           @default(0) @db.Decimal(16, 2)
+  reteica         Decimal           @default(0) @db.Decimal(16, 2)
+  total           Decimal           @db.Decimal(16, 2)
+  paidAmount      Decimal           @default(0) @db.Decimal(16, 2)
+  /// PENDIENTE, PARCIAL, PAGADA, ANULADA
+  status          String            @default("PENDIENTE")
+  notes           String?
+  journalEntryId  String?
+  createdById     String?
+  userName        String?
+  payments        SupplierPayment[]
+  createdAt       DateTime          @default(now())
+  updatedAt       DateTime          @updatedAt
+
+  @@unique([supplierId, supplierNumber])
+  @@index([status])
+  @@index([purchaseOrderId])
+}
+
+model SupplierPayment {
+  id                String          @id @default(cuid())
+  purchaseInvoiceId String
+  purchaseInvoice   PurchaseInvoice @relation(fields: [purchaseInvoiceId], references: [id])
+  amount            Decimal         @db.Decimal(16, 2)
+  method            String
+  reference         String?
+  paidAt            DateTime        @default(now())
+  journalEntryId    String?
+  userName          String?
+  createdAt         DateTime        @default(now())
+
+  @@index([purchaseInvoiceId])
 }
