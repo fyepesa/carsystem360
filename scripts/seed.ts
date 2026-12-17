@@ -3,7 +3,7 @@
 import bcrypt from 'bcryptjs';
 import { CustomerType, QuotationStatus, CountLineStatus, Priority, Prisma } from '@prisma/client';
 import { prisma } from '../lib/db';
-import { ROLES, ROLE_CODES, PERMISSIONS, PERMISSION_CODES, ROLE_PERMISSIONS, type RoleCode } from '../lib/rbac';
+import { ROLES, ROLE_CODES, PERMISSIONS, PERMISSION_CODES, ROLE_PERMISSIONS, MODULE_KEYS, type RoleCode } from '../lib/rbac';
 import { readCsv, v, num, int, day, addDays, parseCompatibility, parseVehicle, slug, type Row } from './seed-utils';
 
 interface Stat { file: string; entity: string; total: number; before: number; after: number; skipped: number; warnings: string[]; errors: string[] }
@@ -439,6 +439,18 @@ async function seedUsersAndSystem(customerId: Map<string, string>) {
     ['cotizaciones.vigencia_dias', '15', 'Vigencia por defecto de una cotización'],
   ];
   for (const [key, value, description] of settings) await prisma.systemSetting.upsert({ where: { key }, update: {}, create: { key, value, description } });
+
+  // 13b) Multiempresa: fila de la empresa principal (sus datos viven en el esquema public).
+  await prisma.company.upsert({
+    where: { id: 'principal' },
+    update: {},
+    create: {
+      id: 'principal', code: 'EMP-0000', slug: 'principal', schemaName: 'public', kind: 'EMPRESA', personType: 'JURIDICA', status: 'APROBADA', isPrincipal: true,
+      legalName: 'Carsystem Repuestos S.A.S.', tradeName: 'CarSystem360', documentType: 'NIT', documentNumber: 'por-configurar', email: 'por-configurar',
+      phone: 'por-configurar', address: 'Guayabal', city: 'Medellín', department: 'Antioquia', modules: MODULE_KEYS, adminName: 'Administrador',
+      adminEmail: 'por-configurar', provisionedAt: new Date(), reviewedAt: new Date(),
+    },
+  });
 
   // 14) Registro de importación y auditoría
   const adminId = userIds[(process.env.ADMIN_EMAIL?.trim() || 'admin@carsystem.com').toLowerCase()] ?? null;

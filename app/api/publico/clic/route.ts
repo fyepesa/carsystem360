@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/db'
 import { clientIp, rateLimit } from '@/lib/rate-limit'
 import { linkCode, verifyClick } from '@/lib/email-marketing'
-import { appUrl } from '@/lib/marketing'
+import { publicBase } from '@/lib/marketing'
 
 export const dynamic = 'force-dynamic'
 
@@ -17,7 +17,7 @@ export async function GET(req: Request) {
   const u = (url.searchParams.get('u') ?? '').slice(0, 40)
   const t = (url.searchParams.get('t') ?? '').slice(0, 64)
   const valid = /^CMP-\d{1,4}$/.test(m)
-  const destino = `${appUrl()}/catalogo${valid ? `?c=${encodeURIComponent(linkCode(m))}` : ''}`
+  const destino = `${await publicBase()}/catalogo${valid ? `?c=${encodeURIComponent(linkCode(m))}` : ''}`
   try {
     if (valid && u && t && rateLimit(`clic:${clientIp(req)}`, 30, 60_000).ok && verifyClick(m, u, t)) {
       const ya = await prisma.integrationEvent.findFirst({ where: { provider: 'email', eventType: 'email.clic', reference: m, payload: { path: ['cliente'], equals: u } }, select: { id: true } })

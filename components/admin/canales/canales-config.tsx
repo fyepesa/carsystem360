@@ -5,6 +5,7 @@ import { platformLabel } from '@/lib/canales/reglas'
 import { webhookUrl } from '@/lib/canales/servicio'
 import { ActionDialog, type ActionField } from '@/components/admin/action-dialog'
 import { DataTable, LoadError, Pill } from '@/components/admin/module-ui'
+import { publicBase } from '@/lib/marketing'
 
 const YES_NO = [{ value: 'si', label: 'Sí' }, { value: 'no', label: 'No' }]
 
@@ -17,6 +18,7 @@ export async function CanalesConfig({ canManage }: { canManage: boolean }) {
 }
 
 async function render(canManage: boolean) {
+  const base = await publicBase()
   const [channels, whs] = await Promise.all([
     prisma.salesChannel.findMany({
       orderBy: { createdAt: 'asc' },
@@ -90,7 +92,7 @@ async function render(canManage: boolean) {
               <div key="t" className="max-w-[260px] space-y-1 text-xs">
                 <a href={c.storeUrl} target="_blank" rel="noreferrer" className="break-all text-accent hover:underline">{c.storeUrl}</a>
                 <p className="text-muted-foreground">Credencial {c.credentialHint ?? 'sin guardar'}</p>
-                <p className="break-all font-mono text-[11px] text-muted-foreground">{webhookUrl(c.id)}</p>
+                <p className="break-all font-mono text-[11px] text-muted-foreground">{webhookUrl(c.id, base)}</p>
               </div>,
               <div key="b" className="text-xs">
                 <p>{c.warehouse?.name ?? 'Bodega principal'}</p>
@@ -107,7 +109,7 @@ async function render(canManage: boolean) {
               canManage ? (
                 <div key="a" className="flex max-w-[320px] flex-wrap gap-2">
                   <ActionDialog label="Probar conexión" title={`Probar conexión con ${c.name}`} description="Se consulta la tienda con las credenciales guardadas." endpoint={`/api/canales/${c.id}/probar`} fields={[]} icon="check" variant="outline" size="sm" submitLabel="Probar" />
-                  <ActionDialog label="Registrar avisos" title={`Registrar avisos en ${c.name}`} description={`La tienda enviará los pedidos a ${webhookUrl(c.id)}.`} endpoint={`/api/canales/${c.id}/webhooks`} fields={[]} icon="send" variant="outline" size="sm" submitLabel="Registrar" />
+                  <ActionDialog label="Registrar avisos" title={`Registrar avisos en ${c.name}`} description={`La tienda enviará los pedidos a ${webhookUrl(c.id, base)}.`} endpoint={`/api/canales/${c.id}/webhooks`} fields={[]} icon="send" variant="outline" size="sm" submitLabel="Registrar" />
                   <ActionDialog label="Vincular productos" title={`Vincular productos de ${c.name}`} description="Se leen las variantes de la tienda y se emparejan con el catálogo por SKU. No cambia nada en la tienda." endpoint={`/api/canales/${c.id}/vincular`} fields={[]} icon="search" variant="outline" size="sm" submitLabel="Vincular" />
                   <ActionDialog label="Publicar stock y precios" title={`Publicar en ${c.name}`} description={`Se envía a la tienda el stock disponible${c.syncPrices ? ' y el precio con IVA' : ''} de los ${c._count.products} productos vinculados.`} endpoint={`/api/canales/${c.id}/sincronizar`} fields={[]} icon="package" variant="outline" size="sm" submitLabel="Publicar" />
                   <ActionDialog label="Editar" title={`Editar ${c.name}`} description="Deje en blanco las credenciales para conservar las actuales." endpoint={`/api/canales/${c.id}`} method="PATCH" icon="check" variant="outline" size="sm" submitLabel="Guardar"

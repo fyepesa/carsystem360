@@ -268,7 +268,17 @@ export const EDITABLE_ROLES: RoleCode[] = ROLE_CODES.filter((r: RoleCode) => r !
 export const ASSIGNABLE_PERMISSIONS: PermissionCode[] = PERMISSION_CODES.filter((p: PermissionCode) => p !== 'portal.own');
 
 export type RoleOverrides = Partial<Record<RoleCode, PermissionCode[]>>;
-let roleOverrides: RoleOverrides = {};
+
+/**
+ * Contexto de acceso de UNA empresa: permisos personalizados por rol y módulos habilitados.
+ * No hay estado global: con varias empresas en la misma instancia, cada petición calcula sus permisos
+ * (lib/authz.ts → CurrentUser.permissions) y las verificaciones usan can(user, permiso).
+ */
+export interface AccessContext {
+  overrides?: RoleOverrides;
+  /** Módulos habilitados (claves de MODULES). null/undefined = todos. */
+  modules?: readonly string[] | null;
+}
 
 export function isEditableRole(role?: string | null): role is RoleCode {
   return isRoleCode(role) && EDITABLE_ROLES.includes(role);
@@ -295,32 +305,40 @@ export function sanitizeRoleOverrides(raw: unknown): RoleOverrides {
   return out;
 }
 
-/** Reemplaza los permisos personalizados vigentes (lo llama lib/authz.ts al validar la sesión). */
-export function applyRoleOverrides(o: RoleOverrides): void {
-  roleOverrides = o;
-}
-
 export function defaultPermissionsFor(role?: string | null): PermissionCode[] {
   if (!isRoleCode(role)) return [];
   return ROLE_PERMISSIONS?.[role] ?? [];
 }
 
-export function isCustomized(role: RoleCode): boolean {
-  return Boolean(roleOverrides[role]);
+export function isCustomized(role: RoleCode, ctx?: AccessContext): boolean {
+  return Boolean(ctx?.overrides?.[role]);
 }
 
-export function permissionsFor(role?: string | null): PermissionCode[] {
+/** Permisos del rol en la empresa: personalización del administrador, recortada a los módulos habilitados. */
+export function permissionsFor(role?: string | null, ctx?: AccessContext): PermissionCode[] {
   if (!isRoleCode(role)) return [];
-  return roleOverrides[role] ?? defaultPermissionsFor(role);
+  const base = ctx?.overrides?.[role] ?? defaultPermissionsFor(role);
+  const mods = ctx?.modules;
+  if (!mods) return base;
+  const allowed = new Set(mods);
+  return base.filter((p) => {
+    const m = moduleOfPermission(p);
+    return m === null || allowed.has(m);
+  });
 }
 
-export function hasPermission(role: string | null | undefined, permission: PermissionCode): boolean {
-  return permissionsFor(role).includes(permission);
+export function hasPermission(role: string | null | undefined, permission: PermissionCode, ctx?: AccessContext): boolean {
+  return permissionsFor(role, ctx).includes(permission);
 }
 
-export function hasAnyPermission(role: string | null | undefined, list: PermissionCode[]): boolean {
-  const own = permissionsFor(role);
+export function hasAnyPermission(role: string | null | undefined, list: PermissionCode[], ctx?: AccessContext): boolean {
+  const own = permissionsFor(role, ctx);
   return (list ?? []).some((p: PermissionCode) => own.includes(p));
+}
+
+/** Verificación de permisos del usuario de la petición (permisos ya calculados para su empresa). */
+export function can(user: { permissions: readonly string[] } | null | undefined, permission: PermissionCode): boolean {
+  return !!user && user.permissions.includes(permission);
 }
 
 export function isStaffRole(role?: string | null): boolean {
@@ -335,6 +353,69 @@ export function homeFor(role?: string | null): string {
   return isRoleCode(role) ? ROLES[role]?.home ?? '/' : '/';
 }
 
-export function navForRole(role?: string | null): NavSection[] {
-  return NAV_SECTIONS.filter((s: NavSection) => hasPermission(role, s.permission));
+export function navForRole(role?: string | null, ctx?: AccessContext): NavSection[] {
+  return NAV_SECTIONS.filter((s: NavSection) => hasPermission(role, s.permission, ctx));
+}
+
+export function navFor(user: { permissions: readonly string[] }): NavSection[] {
+  return NAV_SECTIONS.filter((s: NavSection) => can(user, s.permission));
+}
+
+// ───────────── Módulos por empresa (multiempresa) ─────────────
+// Cada módulo agrupa permisos por prefijo. Un módulo deshabilitado quita sus permisos a todos los roles
+// de la empresa: desaparece del menú, sus páginas dan acceso denegado y sus API responden 403.
+export interface ModuleDef {
+  key: string;
+  label: string;
+  description: string;
+  prefixes: string[];
+  required?: boolean;
+}
+
+export const MODULES: ModuleDef[] = [
+  { key: 'dashboard', label: 'Dashboard', description: 'Tablero general', prefixes: ['dashboard.'], required: true },
+  { key: 'crm', label: 'CRM y clientes', description: 'Clientes, notas y tareas de seguimiento', prefixes: ['crm.', 'tasks.'] },
+  { key: 'catalog', label: 'Catálogo y productos', description: 'Productos, precios y compatibilidades', prefixes: ['catalog.'] },
+  { key: 'inventory', label: 'Inventario', description: 'Existencias, bodegas, traslados y conteos', prefixes: ['inventory.'] },
+  { key: 'quotes', label: 'Cotizaciones', description: 'Cotizaciones y cierre comercial (venta asesorada)', prefixes: ['quotes.'] },
+  { key: 'orders', label: 'Ventas y pedidos', description: 'Pedidos, pagos, cartera, facturación y tiendas en línea', prefixes: ['orders.', 'payments.', 'credit.', 'invoicing.', 'channels.operate'] },
+  { key: 'logistics', label: 'Entregas y logística', description: 'Rutas y entregas', prefixes: ['logistics.'] },
+  { key: 'comms', label: 'Atención y comunicaciones', description: 'Interacciones y bandeja del asesor', prefixes: ['comms.'] },
+  { key: 'marketing', label: 'Marketing y campañas', description: 'Campañas, RFM, ofertas y correo', prefixes: ['marketing.', 'pricing.'] },
+  { key: 'pqr', label: 'PQR y garantías', description: 'Peticiones, quejas, reclamos y habeas data', prefixes: ['pqr.'] },
+  { key: 'purchasing', label: 'Proveedores y compras', description: 'Órdenes de compra y cuentas por pagar', prefixes: ['purchasing.', 'payables.'] },
+  { key: 'accounting', label: 'Contabilidad', description: 'Comprobantes, libros, impuestos y cierres', prefixes: ['accounting.'] },
+  { key: 'bi', label: 'Inteligencia de negocios', description: 'Análisis e indicadores', prefixes: ['bi.', 'kpi.'] },
+  { key: 'ai', label: 'IA y automatizaciones', description: 'Asistente de IA (consume créditos de IA de la plataforma)', prefixes: ['ai.'] },
+  { key: 'users', label: 'Usuarios y roles', description: 'Usuarios y permisos', prefixes: ['users.'], required: true },
+  { key: 'settings', label: 'Configuración y auditoría', description: 'Parámetros, auditoría y conexión de tiendas', prefixes: ['settings.', 'audit.', 'import.', 'channels.manage'], required: true },
+];
+
+export const MODULE_KEYS = MODULES.map((m) => m.key);
+export const REQUIRED_MODULES = MODULES.filter((m) => m.required).map((m) => m.key);
+
+/** Módulo al que pertenece un permiso (null = siempre disponible, p. ej. el portal del cliente). */
+export function moduleOfPermission(p: string): string | null {
+  for (const m of MODULES) if (m.prefixes.some((x) => (x.endsWith('.') ? p.startsWith(x) : p === x))) return m.key;
+  return null;
+}
+
+/**
+ * Módulos que se cargan por defecto según el tipo de empresa. El administrador de la plataforma los
+ * puede ajustar al aprobar la solicitud. La IA queda apagada por defecto porque consume créditos.
+ * - Empresa (venta asesorada, ERP completo): todo menos IA.
+ * - Comercio electrónico: lo que necesita una tienda en línea (catálogo, inventario, pedidos de Shopify
+ *   y WooCommerce, despachos, atención, marketing, PQR, proveedores para dropshipping e indicadores).
+ *   Sin cotizaciones (venta asesorada) ni contabilidad completa; se pueden activar si la necesita.
+ */
+export const DEFAULT_MODULES: Record<'EMPRESA' | 'COMERCIO_ELECTRONICO', string[]> = {
+  EMPRESA: MODULE_KEYS.filter((k) => k !== 'ai'),
+  COMERCIO_ELECTRONICO: ['dashboard', 'crm', 'catalog', 'inventory', 'orders', 'logistics', 'comms', 'marketing', 'pqr', 'purchasing', 'bi', 'users', 'settings'],
+};
+
+/** Normaliza una lista de módulos: solo claves conocidas y siempre los obligatorios. */
+export function sanitizeModules(raw: unknown): string[] {
+  const list = Array.isArray(raw) ? raw.filter((x): x is string => typeof x === 'string') : [];
+  const set = new Set([...REQUIRED_MODULES, ...list.filter((k) => MODULE_KEYS.includes(k))]);
+  return MODULE_KEYS.filter((k) => set.has(k));
 }

@@ -3,8 +3,9 @@ import { cache } from 'react';
 import { redirect } from 'next/navigation';
 import { NextResponse } from 'next/server';
 import { auth } from '@/auth';
-import { prisma } from '@/lib/db';
-import { hasPermission, isStaffRole, homeFor, applyRoleOverrides, sanitizeRoleOverrides, RBAC_SETTING_KEY, type PermissionCode } from '@/lib/rbac';
+import { prisma, basePrisma } from '@/lib/db';
+import { can, isStaffRole, homeFor, permissionsFor, sanitizeRoleOverrides, sanitizeModules, RBAC_SETTING_KEY, type AccessContext, type PermissionCode, type RoleOverrides } from '@/lib/rbac';
+import { PRINCIPAL_ID } from '@/lib/plataforma/tenancy';
 
 export interface CurrentUser {
   id: string;
@@ -13,41 +14,83 @@ export interface CurrentUser {
   role: string;
   employeeCode: string | null;
   customerId: string | null;
+  /** Empresa del usuario (multiempresa). La principal es 'principal'. */
+  companyId: string;
+  companyName: string;
+  /** Permisos efectivos en su empresa: rol + personalización + módulos habilitados. */
+  permissions: PermissionCode[];
+  /** Módulos habilitados para su empresa. */
+  modules: string[];
+  /** Administrador de la plataforma: ADMIN de la empresa principal (aprueba empresas nuevas). */
+  isPlatformAdmin: boolean;
 }
 
 type UserState = { status: 'anon' } | { status: 'inactive' } | { status: 'ok'; user: CurrentUser };
 
-/**
- * Carga los permisos por rol que el administrador personalizó (parámetro rbac.permisos_por_rol).
- * Se ejecuta antes de cualquier verificación de permisos de la petición; si la lectura falla,
- * se conservan los últimos permisos cargados.
- */
-export async function loadRoleOverrides(): Promise<void> {
+/** Permisos por rol que el administrador de la empresa personalizó (parámetro rbac.permisos_por_rol). */
+export async function loadRoleOverrides(): Promise<RoleOverrides> {
   try {
     const s = await prisma.systemSetting.findUnique({ where: { key: RBAC_SETTING_KEY }, select: { value: true } });
-    applyRoleOverrides(s ? sanitizeRoleOverrides(JSON.parse(s.value)) : {});
+    return s ? sanitizeRoleOverrides(JSON.parse(s.value)) : {};
   } catch (e) {
     console.error('No se pudieron cargar los permisos por rol', e);
+    return {};
   }
 }
 
-/** Lee la sesión JWT y revalida contra la base de datos (usuario activo y rol vigente). */
+/** Contexto de acceso de la empresa de la petición: permisos personalizados y módulos habilitados. */
+export const getAccessContext = cache(async (): Promise<AccessContext & { companyId: string; companyName: string; active: boolean }> => {
+  const session = await auth();
+  const companyId = (session?.user as { companyId?: string } | undefined)?.companyId || PRINCIPAL_ID;
+  const [overrides, company] = await Promise.all([
+    loadRoleOverrides(),
+    basePrisma.company
+      .findUnique({ where: { id: companyId }, select: { tradeName: true, legalName: true, modules: true, status: true, isPrincipal: true } })
+      .catch(() => null),
+  ]);
+  if (companyId === PRINCIPAL_ID) {
+    // La principal conserva todos los módulos aunque su fila aún no exista (antes de la migración).
+    return { companyId, companyName: company?.tradeName || company?.legalName || 'CarSystem360', overrides, modules: null, active: true };
+  }
+  return {
+    companyId,
+    companyName: company?.tradeName || company?.legalName || 'Empresa',
+    overrides,
+    modules: sanitizeModules(company?.modules ?? []),
+    active: company?.status === 'APROBADA',
+  };
+});
+
+/** Lee la sesión JWT y revalida contra la base de datos (usuario activo, rol vigente y empresa activa). */
 export const getUserState = cache(async (): Promise<UserState> => {
   const session = await auth();
   const id = session?.user?.id;
   if (!id) return { status: 'anon' };
-  const [u] = await Promise.all([
+  const [u, ctx] = await Promise.all([
     prisma.user.findUnique({
       where: { id },
       select: { id: true, name: true, email: true, roleCode: true, employeeCode: true, customerId: true, active: true, deletedAt: true },
     }),
-    loadRoleOverrides(),
+    getAccessContext(),
   ]);
   if (!u) return { status: 'anon' };
-  if (!u.active || u.deletedAt) return { status: 'inactive' };
+  if (!u.active || u.deletedAt || !ctx.active) return { status: 'inactive' };
+  const permissions = permissionsFor(u.roleCode, ctx);
   return {
     status: 'ok',
-    user: { id: u.id, name: u.name ?? u.email, email: u.email, role: u.roleCode, employeeCode: u.employeeCode, customerId: u.customerId },
+    user: {
+      id: u.id,
+      name: u.name ?? u.email,
+      email: u.email,
+      role: u.roleCode,
+      employeeCode: u.employeeCode,
+      customerId: u.customerId,
+      companyId: ctx.companyId,
+      companyName: ctx.companyName,
+      permissions,
+      modules: ctx.modules ? [...ctx.modules] : [],
+      isPlatformAdmin: ctx.companyId === PRINCIPAL_ID && u.roleCode === 'ADMIN',
+    },
   };
 });
 
@@ -69,7 +112,7 @@ export async function requireStaff(permission?: PermissionCode, path?: string): 
   if (s.status === 'inactive') redirect(loginUrl('inactivo'));
   const user = s.user;
   if (!isStaffRole(user.role)) redirect(homeFor(user.role));
-  if (permission && !hasPermission(user.role, permission)) redirect('/acceso-denegado');
+  if (permission && !can(user, permission)) redirect('/acceso-denegado');
   return user;
 }
 
@@ -79,7 +122,7 @@ export async function requireCustomer(): Promise<CurrentUser> {
   if (s.status === 'anon') redirect(loginUrl('sesion', '/portal'));
   if (s.status === 'inactive') redirect(loginUrl('inactivo'));
   const user = s.user;
-  if (!hasPermission(user.role, 'portal.own')) redirect(homeFor(user.role));
+  if (!can(user, 'portal.own')) redirect(homeFor(user.role));
   return user;
 }
 
@@ -92,7 +135,7 @@ export async function apiGuard(
     const msg = s.status === 'inactive' ? 'Usuario inactivo.' : 'Sesión no válida o expirada. Inicie sesión nuevamente.';
     return { ok: false, response: NextResponse.json({ error: msg }, { status: 401 }) };
   }
-  if (permission && !hasPermission(s.user.role, permission)) {
+  if (permission && !can(s.user, permission)) {
     return { ok: false, response: NextResponse.json({ error: 'No tiene permiso para realizar esta acción.' }, { status: 403 }) };
   }
   return { ok: true, user: s.user };
@@ -106,4 +149,14 @@ export async function audit(user: CurrentUser | null, action: string, entity: st
   } catch (e) {
     console.error('No se pudo registrar auditoría', e);
   }
+}
+
+/** Guardia de las API de la plataforma: solo el administrador de la empresa principal. */
+export async function apiPlatformGuard(): Promise<{ ok: true; user: CurrentUser } | { ok: false; response: NextResponse }> {
+  const g = await apiGuard('users.manage');
+  if (!g.ok) return g;
+  if (!g.user.isPlatformAdmin) {
+    return { ok: false, response: NextResponse.json({ error: 'Solo el administrador de la plataforma gestiona las empresas.' }, { status: 403 }) };
+  }
+  return g;
 }

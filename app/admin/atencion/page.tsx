@@ -3,7 +3,7 @@ import Link from 'next/link'
 import type { Prisma } from '@prisma/client'
 import { requireStaff } from '@/lib/authz'
 import { prisma } from '@/lib/db'
-import { hasPermission } from '@/lib/rbac'
+import { hasPermission, can } from '@/lib/rbac'
 import { formatDateTime } from '@/lib/format'
 import { CONTACT_ORIGINS, INTERACTION_CHANNELS, INTERACTION_REASONS, INTERACTION_STATUS, opts } from '@/lib/catalogs'
 import { customerOptions, isAdvisorScoped } from '@/lib/scope'
@@ -22,7 +22,7 @@ type TabId = (typeof TABS)[number]['id']
 
 export default async function AtencionPage({ searchParams }: { searchParams: Promise<{ vista?: string }> }) {
   const user = await requireStaff('comms.view', '/admin/atencion')
-  const canManage = hasPermission(user.role, 'comms.manage')
+  const canManage = can(user, 'comms.manage')
   const { vista } = await searchParams
   const tab: TabId = vista === 'bandeja' ? 'bandeja' : 'interacciones'
   // Número de solicitudes pendientes en la bandeja, visible en la pestaña aunque se esté en la otra vista.

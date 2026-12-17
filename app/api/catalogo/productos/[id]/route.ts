@@ -3,7 +3,7 @@ import { z } from 'zod'
 import { prisma } from '@/lib/db'
 import { apiGuard, audit } from '@/lib/authz'
 import { badRequest, optText, parseBody, reqText, serverError } from '@/lib/api'
-import { hasPermission } from '@/lib/rbac'
+import { hasPermission, can } from '@/lib/rbac'
 
 export const dynamic = 'force-dynamic'
 
@@ -46,7 +46,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
       return badRequest(`El costo de ${existing.sku} es su costo promedio ponderado (${oldCost ?? 'sin costo'}) y se actualiza solo con cada recepción de mercancía. Con existencias no se edita a mano.`, 409)
     }
     const priceChanged = d.price !== undefined && d.price !== Number(existing.price)
-    if (priceChanged && !hasPermission(g.user.role, 'catalog.price')) {
+    if (priceChanged && !can(g.user, 'catalog.price')) {
       await audit(g.user, 'INTENTO_CAMBIO_PRECIO_DENEGADO', 'Product', id, { sku: existing.sku, precioActual: Number(existing.price), precioIntentado: d.price })
       return badRequest('Solo gerencia puede cambiar precios de lista.', 403)
     }

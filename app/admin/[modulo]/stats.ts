@@ -1,7 +1,7 @@
 import { prisma } from '@/lib/db'
 import { formatCOP, formatInt } from '@/lib/format'
 import type { CurrentUser } from '@/lib/authz'
-import { hasPermission } from '@/lib/rbac'
+import { hasPermission, can } from '@/lib/rbac'
 
 export type Tone = 'navy' | 'electric' | 'turquoise' | 'orange' | 'red'
 export interface ModuleStat {
@@ -15,7 +15,7 @@ const n = (v: unknown) => formatInt(Number(v ?? 0))
 
 /** Conteos reales por módulo (solo lectura). */
 export async function moduleStats(key: string, user: CurrentUser): Promise<ModuleStat[]> {
-  const ownQuotes = !hasPermission(user.role, 'quotes.view_all') && user.role === 'ASESOR'
+  const ownQuotes = !can(user, 'quotes.view_all') && user.role === 'ASESOR'
   const advisorFilter = ownQuotes ? { advisorCode: user.employeeCode ?? '__sin_codigo__' } : {}
 
   switch (key) {

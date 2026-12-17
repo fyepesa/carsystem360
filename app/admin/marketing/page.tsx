@@ -1,7 +1,7 @@
 import type { Metadata } from 'next'
 import Link from 'next/link'
 import { requireStaff } from '@/lib/authz'
-import { hasPermission } from '@/lib/rbac'
+import { hasPermission, can } from '@/lib/rbac'
 import { CAMPAIGN_CHANNELS, CAMPAIGN_TYPES, opts } from '@/lib/catalogs'
 import { ActionDialog } from '@/components/admin/action-dialog'
 import { ModuleHeader, RoleActions } from '@/components/admin/module-ui'
@@ -28,9 +28,9 @@ type TabId = (typeof TABS)[number]['id']
 
 export default async function MarketingPage({ searchParams }: { searchParams: Promise<{ vista?: string }> }) {
   const user = await requireStaff('marketing.view', '/admin/marketing')
-  const canManage = hasPermission(user.role, 'marketing.manage')
-  const canRfm = hasPermission(user.role, 'marketing.rfm')
-  const canPromo = hasPermission(user.role, 'pricing.promotions')
+  const canManage = can(user, 'marketing.manage')
+  const canRfm = can(user, 'marketing.rfm')
+  const canPromo = can(user, 'pricing.promotions')
   const { vista } = await searchParams
   const visible = TABS.filter((t) => t.id !== 'rfm' || canRfm)
   const tab: TabId = (visible.find((t) => t.id === vista)?.id ?? 'campanas') as TabId

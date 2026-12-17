@@ -1622,3 +1622,123 @@ model WebhookInbox {
   @@index([channelId, createdAt])
   @@index([status])
 }
+
+// ───────────── Plataforma multiempresa ─────────────
+// Estas tablas solo se usan en el esquema `public` (empresa principal y administración de la plataforma).
+// Cada empresa aprobada tiene su propio esquema de PostgreSQL (t_<slug>) con TODAS las tablas del negocio,
+// así los datos de una empresa nunca se mezclan con los de otra (ver lib/plataforma/tenancy.ts).
+// En los esquemas de las empresas estas tablas existen pero quedan vacías.
+
+enum CompanyKind {
+  EMPRESA
+  COMERCIO_ELECTRONICO
+}
+
+enum PersonType {
+  JURIDICA
+  NATURAL
+}
+
+enum CompanyStatus {
+  BORRADOR
+  PENDIENTE
+  EN_CORRECCION
+  APROBADA
+  RECHAZADA
+  SUSPENDIDA
+}
+
+model Company {
+  id                 String            @id @default(cuid())
+  code               String            @unique
+  slug               String            @unique
+  schemaName         String            @unique
+  kind               CompanyKind
+  personType         PersonType
+  status             CompanyStatus     @default(BORRADOR)
+  isPrincipal        Boolean           @default(false)
+  legalName          String
+  tradeName          String?
+  documentType       String
+  documentNumber     String
+  verificationDigit  String?
+  ciiu               String?
+  taxResponsibility  String?
+  mercantileRegistry String?
+  chamberIssuedAt    DateTime?
+  legalRepName       String?
+  legalRepDocType    String?
+  legalRepDocNumber  String?
+  email              String
+  phone              String
+  address            String
+  city               String
+  department         String
+  website            String?
+  storePlatform      String?
+  modules            String[]
+  adminName          String
+  adminEmail         String
+  adminPasswordHash  String?
+  privacyVersion     String?
+  acceptedTermsAt    DateTime?
+  requestIp          String?
+  uploadTokenHash    String?
+  uploadTokenExpires DateTime?
+  submittedAt        DateTime?
+  statusReason       String?
+  reviewedById       String?
+  reviewedByName     String?
+  reviewedAt         DateTime?
+  provisionedAt      DateTime?
+  createdAt          DateTime          @default(now())
+  updatedAt          DateTime          @updatedAt
+  documents          CompanyDocument[]
+  events             CompanyEvent[]
+
+  @@index([documentType, documentNumber])
+  @@index([status])
+  @@index([adminEmail])
+}
+
+model CompanyDocument {
+  id         String    @id @default(cuid())
+  companyId  String
+  company    Company   @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  kind       String
+  fileName   String
+  mimeType   String
+  size       Int
+  sha256     String
+  content    Bytes
+  status     String    @default("PENDIENTE")
+  note       String?
+  uploadedAt DateTime  @default(now())
+  reviewedAt DateTime?
+
+  @@index([companyId, kind])
+}
+
+// Historial de la solicitud (radicación, revisión, aprobación, rechazo, suspensión, cambios de módulos).
+model CompanyEvent {
+  id        String   @id @default(cuid())
+  companyId String
+  company   Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  action    String
+  userId    String?
+  userName  String?
+  details   Json?
+  createdAt DateTime @default(now())
+
+  @@index([companyId, createdAt])
+}
+
+// Directorio de inicio de sesión: a qué empresa pertenece cada correo (el correo es único en toda la plataforma).
+// Los usuarios de la empresa principal no necesitan fila: si el correo no aparece aquí se busca en `public`.
+model UserDirectory {
+  email     String   @id
+  companyId String
+  createdAt DateTime @default(now())
+
+  @@index([companyId])
+}

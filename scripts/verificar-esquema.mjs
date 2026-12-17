@@ -42,21 +42,21 @@ export function expectedSchema(datamodel = Prisma.dmmf.datamodel) {
   return { tables, enums, uniques }
 }
 
-/** Lee el esquema real (schema public) con consultas de catálogo. Nada se escribe. */
-export async function actualSchema(db) {
+/** Lee el esquema real (por defecto el actual, `public`) con consultas de catálogo. Nada se escribe. */
+export async function actualSchema(db, schema = null) {
   const cols = await db.$queryRaw`
     SELECT table_name AS t, column_name AS c, is_nullable = 'YES' AS n, column_default IS NOT NULL AS d
-    FROM information_schema.columns WHERE table_schema = current_schema()`
+    FROM information_schema.columns WHERE table_schema = COALESCE(${schema}::text, current_schema())`
   const enums = await db.$queryRaw`
     SELECT t.typname AS type, e.enumlabel AS value
     FROM pg_type t JOIN pg_enum e ON e.enumtypid = t.oid JOIN pg_namespace ns ON ns.oid = t.typnamespace
-    WHERE ns.nspname = current_schema()`
+    WHERE ns.nspname = COALESCE(${schema}::text, current_schema())`
   const uniq = await db.$queryRaw`
     SELECT c.relname AS t, array_agg(a.attname::text ORDER BY a.attname) AS cols
     FROM pg_index i
     JOIN pg_class c ON c.oid = i.indrelid JOIN pg_namespace ns ON ns.oid = c.relnamespace
     JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum = ANY(i.indkey)
-    WHERE ns.nspname = current_schema() AND (i.indisunique OR i.indisprimary) AND i.indpred IS NULL
+    WHERE ns.nspname = COALESCE(${schema}::text, current_schema()) AND (i.indisunique OR i.indisprimary) AND i.indpred IS NULL
     GROUP BY i.indexrelid, c.relname`
   return { cols, enums, uniq }
 }
@@ -132,15 +132,23 @@ async function main() {
   }
   const db = new PrismaClient({ datasourceUrl: url })
   try {
-    const result = compareSchema(expectedSchema(), await actualSchema(db))
+    const expected = expectedSchema()
+    const result = compareSchema(expected, await actualSchema(db))
+    // Multiempresa: cada empresa tiene su esquema t_<slug> con las mismas tablas; también deben estar al día.
+    const tenants = await db.$queryRaw`SELECT nspname AS s FROM pg_namespace WHERE nspname ~ '^t_[a-z0-9_]+$' ORDER BY 1`
+    for (const { s } of tenants) {
+      const r = compareSchema(expected, await actualSchema(db, s))
+      result.faltantes.push(...r.faltantes.map((f) => `[empresa ${s}] ${f}`))
+    }
+    result.empresas = tenants.length
     if (asJson) {
       console.log(JSON.stringify(result))
     } else if (result.faltantes.length) {
       console.error('✖ La base de datos NO tiene todo lo que este código necesita (¿migración pendiente?):')
       for (const f of result.faltantes) console.error(`   - ${f}`)
-      console.error('  Aplique la migración de docs/migraciones/ en la base ANTES de desplegar; el despliegue se detiene aquí.')
+      console.error('  Aplique la migración de docs/migraciones/ en la base ANTES de desplegar (en las empresas: node scripts/migrar-empresas.mjs <archivo.sql>); el despliegue se detiene aquí.')
     } else {
-      console.log(`✔ Esquema de la base al día con prisma/schema.prisma (${result.avisos.length} aviso(s) menores).`)
+      console.log(`✔ Esquema de la base al día con prisma/schema.prisma en public y ${result.empresas} empresa(s) (${result.avisos.length} aviso(s) menores).`)
     }
     if (!asJson) for (const a of result.avisos.slice(0, 20)) console.log(`   · ${a}`)
     return result.faltantes.length ? 1 : 0

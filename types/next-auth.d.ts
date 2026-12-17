@@ -6,6 +6,7 @@ declare module 'next-auth' {
     user: {
       id: string;
       role?: string;
+    companyId?: string;
       // Add custom fields here
     } & DefaultSession['user']; // includes name, email, image
   }
@@ -13,6 +14,7 @@ declare module 'next-auth' {
   interface User {
     id: string;
     role?: string;
+    companyId?: string;
     // Mirror any fields added to Session['user'] above
   }
 }
@@ -21,5 +23,6 @@ declare module 'next-auth/jwt' {
   interface JWT {
     id: string;
     role?: string;
+    companyId?: string;
   }
 }

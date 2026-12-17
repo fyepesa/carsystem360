@@ -1,9 +1,11 @@
-import { PrismaClient } from '@prisma/client'
+// `prisma` despacha cada consulta al esquema de la empresa de la petición (ver lib/plataforma/tenancy.ts).
+// Para las tablas de la plataforma (empresas, directorio de usuarios) use `basePrisma`.
+import type { PrismaClient } from '@prisma/client'
+import { basePrisma, createDispatcher } from '@/lib/plataforma/tenancy'
 
-const globalForPrisma = globalThis as unknown as {
-  prisma: PrismaClient | undefined
-}
+const g = globalThis as unknown as { __cs360Prisma?: PrismaClient }
 
-export const prisma = globalForPrisma.prisma ?? new PrismaClient()
+export const prisma: PrismaClient = g.__cs360Prisma ?? createDispatcher()
+g.__cs360Prisma = prisma
 
-if (process.env.NODE_ENV !== 'production') globalForPrisma.prisma = prisma
+export { basePrisma }

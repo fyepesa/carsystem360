@@ -1,13 +1,13 @@
 // Alcance de datos por rol: el asesor (sin crm.view_all) solo trabaja con sus clientes.
 import type { Prisma } from '@prisma/client'
 import type { CurrentUser } from '@/lib/authz'
-import { hasPermission } from '@/lib/rbac'
+import { hasPermission, can } from '@/lib/rbac'
 import { prisma } from '@/lib/db'
 
 export const isAdvisorScoped = (user: CurrentUser) => user.role === 'ASESOR'
 
 export function customerScope(user: CurrentUser): Prisma.CustomerWhereInput {
-  if (hasPermission(user.role, 'crm.view_all') || !isAdvisorScoped(user)) return { deletedAt: null }
+  if (can(user, 'crm.view_all') || !isAdvisorScoped(user)) return { deletedAt: null }
   const code = user.employeeCode ?? '__sin_codigo__'
   return {
     deletedAt: null,

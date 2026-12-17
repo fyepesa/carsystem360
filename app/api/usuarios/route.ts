@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import bcrypt from 'bcryptjs';
 import { z } from 'zod';
 import { prisma } from '@/lib/db';
+import { emailInUse, registerEmail } from '@/lib/plataforma/directorio';
 import { apiGuard, audit } from '@/lib/authz';
 import { ROLE_CODES, roleName, type RoleCode } from '@/lib/rbac';
 import { badRequest, optText, parseBody, reqText, serverError } from '@/lib/api';
@@ -27,8 +28,8 @@ export async function POST(req: Request) {
   const d = p.data;
 
   try {
-    if (await prisma.user.findUnique({ where: { email: d.email }, select: { id: true } })) {
-      return badRequest('Ya existe un usuario con este correo.', 409);
+    if ((await prisma.user.findUnique({ where: { email: d.email }, select: { id: true } })) || (await emailInUse(d.email))) {
+      return badRequest('Ya existe un usuario con este correo (el correo es único en toda la plataforma).', 409);
     }
     let customerId: string | null = null;
     if (d.roleCode === 'CLIENTE') {
@@ -53,6 +54,7 @@ export async function POST(req: Request) {
       data: { name: d.name, email: d.email, password: await bcrypt.hash(d.password, 10), phone: d.phone ?? null, roleCode: d.roleCode, employeeCode, customerId },
       select: { id: true, email: true, roleCode: true },
     });
+    await registerEmail(user.email, g.user.companyId);
     await audit(g.user, 'CREAR_USUARIO', 'User', user.id, { email: user.email, rol: user.roleCode, employeeCode });
     return NextResponse.json({ ok: true, id: user.id, message: `Usuario ${user.email} creado con el rol ${roleName(user.roleCode)}.` }, { status: 201 });
   } catch (e) {

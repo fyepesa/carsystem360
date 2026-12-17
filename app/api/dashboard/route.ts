@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server'
 import { Prisma } from '@prisma/client'
 import { apiGuard } from '@/lib/authz'
-import { hasPermission } from '@/lib/rbac'
+import { hasPermission, can } from '@/lib/rbac'
 import { prisma } from '@/lib/db'
 
 export const dynamic = 'force-dynamic'
@@ -36,7 +36,7 @@ export async function GET() {
   const user = g.user
 
   // Alcance: quién no tiene visión global de cotizaciones ve solo lo suyo (asesor por código de colaborador).
-  const global = hasPermission(user.role, 'quotes.view_all') || user.role !== 'ASESOR'
+  const global = can(user, 'quotes.view_all') || user.role !== 'ASESOR'
   const code = global ? null : user.employeeCode ?? '__sin_codigo__'
   const qScope = code ? Prisma.sql`AND q."advisorCode" = ${code}` : Prisma.empty
   const iScope = code ? Prisma.sql`AND i."advisorCode" = ${code}` : Prisma.empty

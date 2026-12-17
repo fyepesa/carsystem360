@@ -3,6 +3,7 @@ import { apiGuard, audit } from '@/lib/authz'
 import { serverError } from '@/lib/api'
 import { checkRoasAlerts } from '@/lib/marketing'
 import { cronOk } from '@/lib/cron'
+import { forEachCompany } from '@/lib/plataforma/por-empresa'
 
 export const dynamic = 'force-dynamic'
 export const maxDuration = 60
@@ -11,7 +12,7 @@ export const maxDuration = 60
 export async function GET(req: Request) {
   if (!cronOk(req)) return NextResponse.json({ error: 'No autorizado.' }, { status: 401 })
   try {
-    return NextResponse.json(await checkRoasAlerts(false))
+    return NextResponse.json({ empresas: await forEachCompany(() => checkRoasAlerts(false), 'marketing') })
   } catch (e) {
     return serverError('Error revisando el ROAS (programado)', e)
   }

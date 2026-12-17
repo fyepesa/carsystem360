@@ -32,6 +32,9 @@ const NOTICES: Record<string, { tone: 'info' | 'warn' | 'error'; icon: typeof In
 function errorMessage(code?: string | null): string {
   if (!code) return ''
   if (code === 'inactivo') return NOTICES.inactivo.text
+  if (code === 'empresa_pendiente') return 'La solicitud de registro de su empresa está en revisión. Le avisaremos por correo cuando el administrador la apruebe.'
+  if (code === 'empresa_rechazada') return 'La solicitud de registro de su empresa no fue aprobada. Revise el correo que le enviamos con el motivo.'
+  if (code === 'empresa_suspendida') return 'El acceso de su empresa está suspendido. Comuníquese con el administrador de la plataforma.'
   if (code === 'limite') return 'Demasiados intentos de ingreso. Espere unos minutos e intente de nuevo.'
   if (code === 'credentials' || code === 'CredentialsSignin') return 'Correo o contraseña incorrectos. Verifique sus datos e intente de nuevo.'
   return 'No fue posible iniciar sesión. Intente nuevamente en unos segundos.'
@@ -154,6 +157,12 @@ export function LoginForm({ motivo, callbackUrl, errorCode }: { motivo: string; 
         ¿Es cliente y aún no tiene cuenta?{' '}
         <Link href="/registro" className="font-semibold text-electric hover:underline">
           Regístrese aquí
+        </Link>
+      </p>
+      <p className="mt-2 text-center text-sm text-muted-foreground">
+        ¿Tiene una empresa o una tienda en línea?{' '}
+        <Link href="/registro-empresa" className="font-semibold text-electric hover:underline">
+          Registre su empresa
         </Link>
       </p>
       <p className="mt-2 text-center text-sm text-muted-foreground">

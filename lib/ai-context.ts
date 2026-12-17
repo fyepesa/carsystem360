@@ -3,7 +3,7 @@
 import type { Prisma } from '@prisma/client'
 import type { CurrentUser } from '@/lib/authz'
 import { prisma } from '@/lib/db'
-import { hasPermission } from '@/lib/rbac'
+import { can as canUser, type PermissionCode } from '@/lib/rbac'
 import { isAdvisorScoped } from '@/lib/scope'
 import { formatCOP, formatDate } from '@/lib/format'
 
@@ -20,17 +20,17 @@ export interface AlertGroup {
 }
 
 function quoteScope(user: CurrentUser): Prisma.QuotationWhereInput {
-  if (hasPermission(user.role, 'quotes.view_all') || !isAdvisorScoped(user)) return { deletedAt: null }
+  if (canUser(user, 'quotes.view_all') || !isAdvisorScoped(user)) return { deletedAt: null }
   return { deletedAt: null, advisorCode: user.employeeCode ?? '__sin_codigo__' }
 }
 function orderScope(user: CurrentUser): Prisma.OrderWhereInput {
-  if (hasPermission(user.role, 'orders.view_all') || !isAdvisorScoped(user)) return {}
+  if (canUser(user, 'orders.view_all') || !isAdvisorScoped(user)) return {}
   return { OR: [{ createdById: user.id }, { quotation: { advisorCode: user.employeeCode ?? '__sin_codigo__' } }] }
 }
 
 export async function buildAlerts(user: CurrentUser): Promise<AlertGroup[]> {
   const now = new Date()
-  const can = (p: Parameters<typeof hasPermission>[1]) => hasPermission(user.role, p)
+  const can = (p: PermissionCode): boolean => canUser(user, p)
   const groups: AlertGroup[] = []
 
   const [products, quotes, orders, pqrs, countLines, pos] = await Promise.all([
@@ -109,7 +109,7 @@ export async function buildAlerts(user: CurrentUser): Promise<AlertGroup[]> {
 
 /** Resumen de negocio en texto plano para el asistente. Solo datos reales del sistema. */
 export async function buildBusinessContext(user: CurrentUser): Promise<string> {
-  const can = (p: Parameters<typeof hasPermission>[1]) => hasPermission(user.role, p)
+  const can = (p: PermissionCode): boolean => canUser(user, p)
   const [alerts, products, quoteStatus, quoteChannel, orderAgg, campaigns, customers] = await Promise.all([
     buildAlerts(user),
     can('catalog.view')

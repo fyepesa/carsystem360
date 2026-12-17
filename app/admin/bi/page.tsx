@@ -1,7 +1,7 @@
 import type { Metadata } from 'next'
 import Link from 'next/link'
 import { requireStaff } from '@/lib/authz'
-import { hasPermission } from '@/lib/rbac'
+import { hasPermission, can } from '@/lib/rbac'
 import { KpiBoard } from '@/components/admin/kpi-board'
 import { BiView } from './bi-view'
 
@@ -38,10 +38,10 @@ export default async function BiPage({ searchParams }: { searchParams: Promise<{
             <h1 className="text-2xl font-bold tracking-tight">Indicadores del MVP</h1>
             <p className="mt-1 text-sm text-muted-foreground">
               Los nueve indicadores de la guía, cada uno frente a su línea base (expediente histórico) y su meta. El valor actual cuenta solo lo registrado por el MVP.
-              {hasPermission(user.role, 'kpi.goals') ? ' Puede ajustar cada meta con el botón «Meta».' : ''}
+              {can(user, 'kpi.goals') ? ' Puede ajustar cada meta con el botón «Meta».' : ''}
             </p>
           </header>
-          <KpiBoard canGoal={hasPermission(user.role, 'kpi.goals')} />
+          <KpiBoard canGoal={can(user, 'kpi.goals')} />
         </div>
       ) : (
         <BiView />

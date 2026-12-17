@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server'
 import { z } from 'zod'
 import { prisma } from '@/lib/db'
 import { apiGuard, audit } from '@/lib/authz'
-import { hasPermission } from '@/lib/rbac'
+import { hasPermission, can } from '@/lib/rbac'
 import { badRequest, parseBody, reqText, serverError } from '@/lib/api'
 import { FlowError, adjustStock } from '@/lib/stock'
 
@@ -33,7 +33,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
   if (!body.ok) return body.response
   const d = body.data
   const needed = d.action === 'investigar' ? 'inventory.count' : 'inventory.adjust_approve'
-  if (!hasPermission(g.user.role, needed)) {
+  if (!can(g.user, needed)) {
     return NextResponse.json({ error: 'No tiene permiso para realizar esta acción.' }, { status: 403 })
   }
 

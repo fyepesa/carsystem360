@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server'
 import { z } from 'zod'
 import { apiGuard, audit } from '@/lib/authz'
 import { badRequest, parseBody, serverError } from '@/lib/api'
-import { hasPermission } from '@/lib/rbac'
+import { hasPermission, can } from '@/lib/rbac'
 import { MAX_POR_ENVIO, sendCampaign, sendTest } from '@/lib/email-marketing'
 import { emailProvider, explainResendError, usingTestSender } from '@/lib/email'
 import { describeSegment, unknownVars } from '@/lib/email-marketing-rules'
@@ -31,7 +31,7 @@ export async function POST(req: Request) {
   const d = body.data
   const raras = unknownVars(`${d.asunto} ${d.mensaje}`)
   if (raras.length) return badRequest(`Variables desconocidas: ${raras.map((v) => `{${v}}`).join(', ')}. Use {nombre}, {oferta}, {descuento}, {codigo}, {hasta} o {enlace}.`)
-  if (d.rfm !== 'TODOS' && !hasPermission(g.user.role, 'marketing.rfm')) return badRequest('El filtro por cartera RFM es solo para gerencia.', 403)
+  if (d.rfm !== 'TODOS' && !can(g.user, 'marketing.rfm')) return badRequest('El filtro por cartera RFM es solo para gerencia.', 403)
   const usuario = { id: g.user.id, name: g.user.name, email: g.user.email }
   try {
     if (d.accion === 'prueba') {

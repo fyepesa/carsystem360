@@ -1,7 +1,7 @@
 import type { Metadata } from 'next'
 import { requireStaff } from '@/lib/authz'
 import { prisma } from '@/lib/db'
-import { hasPermission } from '@/lib/rbac'
+import { hasPermission, can } from '@/lib/rbac'
 import { formatCOP, formatInt } from '@/lib/format'
 import { ActionDialog, type ActionField } from '@/components/admin/action-dialog'
 import { DataTable, LoadError, ModuleHeader, Pill, RoleActions } from '@/components/admin/module-ui'
@@ -16,8 +16,8 @@ const yesNoOpts = [
 
 export default async function CatalogoPage() {
   const user = await requireStaff('catalog.view', '/admin/catalogo')
-  const canManage = hasPermission(user.role, 'catalog.manage')
-  const canPrice = hasPermission(user.role, 'catalog.price')
+  const canManage = can(user, 'catalog.manage')
+  const canPrice = can(user, 'catalog.price')
 
   let products: Awaited<ReturnType<typeof loadProducts>> = []
   let categories: { id: string; name: string }[] = []

@@ -19,9 +19,9 @@ DEST="${1:-respaldos}"
 mkdir -p "$DEST"
 ARCHIVO="$DEST/carsystem360-$(date +%Y%m%d-%H%M%S).dump"
 HOST="$(printf '%s' "$URL" | sed -E 's#^[a-z]+://([^@]*@)?([^:/?]+).*#\2#')"
-echo "Respaldando esquema public de $HOST → $ARCHIVO"
+echo "Respaldando esquemas public y t_* (empresas) de $HOST → $ARCHIVO"
 trap 'rm -f "$ARCHIVO"' ERR
-pg_dump "$URL" --schema=public --format=custom --no-owner --no-privileges --file="$ARCHIVO"
+pg_dump "$URL" --schema=public --schema='t_*' --format=custom --no-owner --no-privileges --file="$ARCHIVO"
 
 trap - ERR
 TABLAS=$(pg_restore --list "$ARCHIVO" | grep -c ' TABLE DATA ' || true)
