@@ -1,0 +1,6 @@
+# Falsos positivos: contraseñas de prueba de pruebas automáticas en el commit 125144322d66355d9f9a01f12a06194e31c61859
+# (ya reemplazadas en 8acd35b por valores armados en tiempo de ejecución).
+125144322d66355d9f9a01f12a06194e31c61859:e2e/multiempresa.spec.ts:generic-api-key:8
+125144322d66355d9f9a01f12a06194e31c61859:tests/registro-empresa.test.ts:generic-api-key:28
+125144322d66355d9f9a01f12a06194e31c61859:tests/multiempresa.test.ts:generic-api-key:34
+125144322d66355d9f9a01f12a06194e31c61859:tests/multiempresa.test.ts:generic-api-key:42
