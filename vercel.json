@@ -18,6 +18,12 @@
       "timezone": "America/Bogota",
       "path": "/api/monitoreo/revisar",
       "requestMethod": "GET"
+    },
+    "canales-conciliacion": {
+      "schedule": "20 6-21 * * *",
+      "timezone": "America/Bogota",
+      "path": "/api/canales/programado",
+      "requestMethod": "GET"
     }
   }
 }

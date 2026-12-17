@@ -9,6 +9,7 @@ import { ActionDialog } from '@/components/admin/action-dialog'
 import { DataTable, LoadError, ModuleHeader, Pill, RoleActions } from '@/components/admin/module-ui'
 import type { PillTone } from '@/components/admin/module-ui'
 import { MonitoreoTab } from '@/components/admin/configuracion/monitoreo-tab'
+import { CanalesConfig } from '@/components/admin/canales/canales-config'
 
 export const dynamic = 'force-dynamic'
 export const metadata: Metadata = { title: 'Configuración y Auditoría' }
@@ -28,8 +29,42 @@ export default async function ConfiguracionPage({ searchParams }: { searchParams
   const user = await requireStaff('settings.view', '/admin/configuracion')
   const canManage = hasPermission(user.role, 'settings.manage')
   const canAudit = hasPermission(user.role, 'audit.view')
+  const canChannels = hasPermission(user.role, 'channels.manage')
   const { entidad, vista } = await searchParams
-  const tab = vista === 'monitoreo' && canAudit ? 'monitoreo' : 'parametros'
+  const tabs = [{ id: 'parametros', label: 'Parámetros y auditoría' }, ...(canAudit ? [{ id: 'monitoreo', label: 'Monitoreo y respaldos' }] : []), ...(canChannels ? [{ id: 'canales', label: 'Canales de venta' }] : [])]
+  const tab = tabs.find((t) => t.id === vista)?.id ?? 'parametros'
+  const nav = (
+    <nav aria-label="Vistas" className="flex flex-wrap gap-2">
+      {tabs.map((t) => (
+        <Link
+          key={t.id}
+          href={t.id === 'parametros' ? '/admin/configuracion' : `/admin/configuracion?vista=${t.id}`}
+          aria-current={tab === t.id ? 'page' : undefined}
+          className={`rounded-full border px-4 py-1.5 text-sm font-medium transition ${tab === t.id ? 'border-transparent bg-primary text-primary-foreground' : 'bg-background hover:bg-muted'}`}
+        >
+          {t.label}
+        </Link>
+      ))}
+    </nav>
+  )
+  if (tab === 'monitoreo') {
+    return (
+      <div className="mx-auto max-w-6xl space-y-6 px-4 py-6 sm:px-6 lg:px-8">
+        <ModuleHeader icon="Settings" title="Configuración y Auditoría" description="Errores del servidor con alertas por correo y campana, y respaldos diarios verificados con prueba de restauración." />
+        {nav}
+        <MonitoreoTab canManage={canManage} />
+      </div>
+    )
+  }
+  if (tab === 'canales') {
+    return (
+      <div className="mx-auto max-w-6xl space-y-6 px-4 py-6 sm:px-6 lg:px-8">
+        <ModuleHeader icon="Settings" title="Configuración y Auditoría" description="Tiendas en línea conectadas: credenciales, bodega que vende, avisos de pedidos y publicación de stock y precios." />
+        {nav}
+        <CanalesConfig canManage={canChannels} />
+      </div>
+    )
+  }
   const entityFilter = entidad && /^[A-Za-z]{2,40}$/.test(entidad) ? entidad : undefined
 
   let settings: Awaited<ReturnType<typeof prisma.systemSetting.findMany>> = []
@@ -81,24 +116,10 @@ export default async function ConfiguracionPage({ searchParams }: { searchParams
         { label: 'Consultar parámetros', allowed: true },
         { label: 'Editar parámetros', allowed: canManage },
         { label: 'Ver auditoría', allowed: canAudit },
+        { label: 'Conectar tiendas en línea', allowed: canChannels },
       ]} />
-      {canAudit && (
-        <nav aria-label="Vistas" className="flex flex-wrap gap-2">
-          {[{ id: 'parametros', label: 'Parámetros y auditoría' }, { id: 'monitoreo', label: 'Monitoreo y respaldos' }].map((t) => (
-            <Link
-              key={t.id}
-              href={t.id === 'parametros' ? '/admin/configuracion' : `/admin/configuracion?vista=${t.id}`}
-              aria-current={tab === t.id ? 'page' : undefined}
-              className={`rounded-full border px-4 py-1.5 text-sm font-medium transition ${tab === t.id ? 'border-transparent bg-primary text-primary-foreground' : 'bg-background hover:bg-muted'}`}
-            >
-              {t.label}
-            </Link>
-          ))}
-        </nav>
-      )}
-      {tab === 'monitoreo' ? (
-        <MonitoreoTab canManage={canManage} />
-      ) : failed ? (
+      {tabs.length > 1 && nav}
+      {failed ? (
         <LoadError what="la configuración" />
       ) : (
         <>
