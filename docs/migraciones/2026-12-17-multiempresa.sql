@@ -1,7 +1,7 @@
 -- Multiempresa (2026-12-17): registro de empresas, aprobación por el administrador de la plataforma y
--- APLICADA en Supabase de producción el 2026-12-17 (migración multiempresa_fase_1) con OK de Fredy.
 -- directorio de inicio de sesión. Cambio ADITIVO en el esquema public: 3 enums, 4 tablas y la fila de la
 -- empresa principal. No toca ninguna tabla ni dato existente. Se puede ejecutar dos veces sin error.
+-- APLICADA en Supabase de producción el 2026-12-17 (migración multiempresa_fase_1) con OK de Fredy.
 -- Debe aplicarse en Supabase ANTES de desplegar el código (la verificación de esquema del build lo exige).
 --
 -- Las empresas nuevas NO usan estas tablas para sus datos: al aprobarlas se crea su propio esquema t_<slug>
