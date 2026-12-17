@@ -1,8 +1,9 @@
-import { NextResponse } from 'next/server'
+import { after, NextResponse } from 'next/server'
 import { prisma } from '@/lib/db'
 import { apiGuard, audit } from '@/lib/authz'
 import { badRequest, readJson, serverError } from '@/lib/api'
 import { FlowError, dispatchOrder } from '@/lib/stock'
+import { notifyDispatch } from '@/lib/canales/servicio'
 
 export const dynamic = 'force-dynamic'
 
@@ -17,6 +18,8 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     const raw = (await readJson(req)) as { warehouseId?: unknown } | null
     const warehouseId = typeof raw?.warehouseId === 'string' && raw.warehouseId.trim() ? raw.warehouseId.trim() : null
     const result = await prisma.$transaction((tx) => dispatchOrder(tx, id, g.user, warehouseId))
+    // Si el pedido vino de una tienda en línea, se marca enviado allá y se publica el stock nuevo (después de responder).
+    after(() => notifyDispatch(result.id))
     await audit(g.user, 'DESPACHAR_PEDIDO', 'Order', result.id, { numero: result.number, bodega: result.warehouse })
     return NextResponse.json({ message: `Pedido ${result.number} despachado. Stock descontado de ${result.warehouse}.` })
   } catch (e) {

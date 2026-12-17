@@ -351,6 +351,7 @@ model Product {
   countLines      InventoryCountLine[]
   reservations    StockReservation[]
   warehouseStocks WarehouseStock[]
+  channelLinks    ChannelProductLink[]
   transferItems   StockTransferItem[]
   quotationItems  QuotationItem[]
   orderItems      OrderItem[]
@@ -413,6 +414,7 @@ model Warehouse {
   counts         InventoryCount[]
   purchaseOrders PurchaseOrder[]
   orders         Order[]
+  salesChannels  SalesChannel[]
   transfersOut   StockTransfer[]     @relation("TransferFrom")
   transfersIn    StockTransfer[]     @relation("TransferTo")
 }
@@ -733,36 +735,39 @@ enum OrderStatus {
 }
 
 model Order {
-  id              String      @id @default(cuid())
-  number          String      @unique
+  id              String        @id @default(cuid())
+  number          String        @unique
   date            DateTime
-  quotationId     String?     @unique
-  quotation       Quotation?  @relation(fields: [quotationId], references: [id])
+  quotationId     String?       @unique
+  quotation       Quotation?    @relation(fields: [quotationId], references: [id])
   customerId      String?
-  customer        Customer?   @relation(fields: [customerId], references: [id])
-  status          OrderStatus @default(PENDIENTE)
+  customer        Customer?     @relation(fields: [customerId], references: [id])
+  status          OrderStatus   @default(PENDIENTE)
   channel         String?
-  isDirectSale    Boolean     @default(false)
-  subtotal        Decimal     @default(0) @db.Decimal(14, 2)
-  discount        Decimal     @default(0) @db.Decimal(14, 2)
-  tax             Decimal     @default(0) @db.Decimal(14, 2)
-  total           Decimal     @default(0) @db.Decimal(14, 2)
-  paidAmount      Decimal     @default(0) @db.Decimal(14, 2)
-  paymentStatus   String      @default("PENDIENTE")
+  isDirectSale    Boolean       @default(false)
+  subtotal        Decimal       @default(0) @db.Decimal(14, 2)
+  discount        Decimal       @default(0) @db.Decimal(14, 2)
+  tax             Decimal       @default(0) @db.Decimal(14, 2)
+  total           Decimal       @default(0) @db.Decimal(14, 2)
+  paidAmount      Decimal       @default(0) @db.Decimal(14, 2)
+  paymentStatus   String        @default("PENDIENTE")
   deliveryAddress String?
   notes           String?
   cancelReason    String?
-  isHistorical    Boolean     @default(false)
+  isHistorical    Boolean       @default(false)
   sourceRef       String?
   sourceFile      String?
   createdById     String?
-  createdBy       User?       @relation("OrderCreator", fields: [createdById], references: [id])
+  createdBy       User?         @relation("OrderCreator", fields: [createdById], references: [id])
   deliveredAt     DateTime?
   // Bodega que reserva y despacha el pedido (null = bodega principal).
   warehouseId     String?
-  warehouse       Warehouse?  @relation(fields: [warehouseId], references: [id])
-  createdAt       DateTime    @default(now())
-  updatedAt       DateTime    @updatedAt
+  warehouse       Warehouse?    @relation(fields: [warehouseId], references: [id])
+  // Canal de venta en línea (Shopify, WooCommerce) que originó el pedido. Null = venta interna.
+  channelId       String?
+  salesChannel    SalesChannel? @relation(fields: [channelId], references: [id])
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
 
   items        OrderItem[]
   payments     Payment[]
@@ -775,6 +780,7 @@ model Order {
   attributions CampaignAttribution[]
 
   salesInvoices SalesInvoice[]
+  channelLink   ChannelOrderLink?
 
   @@index([date])
   @@index([status])
@@ -1518,4 +1524,101 @@ model HabeasRequest {
 
   @@index([status, dueAt])
   @@index([customerId])
+}
+
+// ───────────── Canales de venta en línea (fase 1: Shopify y WooCommerce) ─────────────
+
+// Tienda en línea conectada. Las credenciales y el secreto de los webhooks se guardan cifrados (AES-256-GCM).
+model SalesChannel {
+  id               String     @id @default(cuid())
+  code             String     @unique
+  name             String
+  platform         String
+  status           String     @default("ACTIVO")
+  storeUrl         String
+  // Bodega cuyo stock disponible se publica en la tienda y que reserva sus pedidos (null = principal).
+  warehouseId      String?
+  warehouse        Warehouse? @relation(fields: [warehouseId], references: [id])
+  stockBuffer      Int        @default(0)
+  syncPrices       Boolean    @default(true)
+  pricesIncludeTax Boolean    @default(true)
+  credentials      String?
+  webhookSecret    String?
+  credentialHint   String?
+  accessToken      String?
+  tokenExpiresAt   DateTime?
+  lastSyncAt       DateTime?
+  lastSyncNote     String?
+  lastPullAt       DateTime?
+  createdAt        DateTime   @default(now())
+  updatedAt        DateTime   @updatedAt
+
+  products ChannelProductLink[]
+  orders   ChannelOrderLink[]
+  events   WebhookInbox[]
+  sales    Order[]
+}
+
+// Producto de CarSystem360 ↔ variante publicada en la tienda (emparejados por SKU).
+model ChannelProductLink {
+  id                  String       @id @default(cuid())
+  channelId           String
+  channel             SalesChannel @relation(fields: [channelId], references: [id], onDelete: Cascade)
+  productId           String
+  product             Product      @relation(fields: [productId], references: [id])
+  externalProductId   String
+  externalVariantId   String
+  externalInventoryId String?
+  externalSku         String
+  lastPushedQty       Int?
+  lastPushedPrice     Decimal?     @db.Decimal(14, 2)
+  lastPushedAt        DateTime?
+  syncError           String?
+  createdAt           DateTime     @default(now())
+  updatedAt           DateTime     @updatedAt
+
+  @@unique([channelId, productId])
+  @@unique([channelId, externalVariantId])
+  @@index([productId])
+}
+
+// Pedido de la tienda ↔ pedido interno. La clave única impide que un pedido entre dos veces.
+model ChannelOrderLink {
+  id              String       @id @default(cuid())
+  channelId       String
+  channel         SalesChannel @relation(fields: [channelId], references: [id], onDelete: Cascade)
+  externalOrderId String
+  externalNumber  String?
+  orderId         String       @unique
+  order           Order        @relation(fields: [orderId], references: [id])
+  externalStatus  String?
+  fulfilledAt     DateTime?
+  fulfillError    String?
+  createdAt       DateTime     @default(now())
+  updatedAt       DateTime     @updatedAt
+
+  @@unique([channelId, externalOrderId])
+}
+
+// Bandeja de entrada de webhooks: cada aviso se guarda una sola vez (source + externalEventId) y se procesa aparte.
+model WebhookInbox {
+  id              String        @id @default(cuid())
+  channelId       String?
+  channel         SalesChannel? @relation(fields: [channelId], references: [id], onDelete: SetNull)
+  source          String
+  externalEventId String
+  topic           String
+  signatureOk     Boolean       @default(false)
+  payload         Json?
+  status          String        @default("RECIBIDO")
+  attempts        Int           @default(0)
+  lastError       String?
+  orderId         String?
+  processedAt     DateTime?
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+
+  @@unique([source, externalEventId])
+  @@index([channelId, createdAt])
+  @@index([status])
 }
