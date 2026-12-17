@@ -1,6 +1,7 @@
 -- Fase 1 de canales de venta en línea (Shopify y WooCommerce).
 -- Cambio ADITIVO: crea 4 tablas y una columna opcional (Order.channelId). No toca datos existentes.
 -- Se puede ejecutar dos veces sin error. Debe aplicarse en Supabase ANTES de desplegar el código.
+-- APLICADA en Supabase el 2026-12-17 (migración canales_venta_fase_1) con autorización de Fredy: 4 tablas, 7 llaves foráneas, RLS activo.
 
 BEGIN;
 
