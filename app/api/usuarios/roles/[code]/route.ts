@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server'
 import { z } from 'zod'
 import { prisma } from '@/lib/db'
-import { apiGuard, audit, loadRoleOverrides } from '@/lib/authz'
+import { apiGuard, audit } from '@/lib/authz'
 import { badRequest, parseBody, serverError } from '@/lib/api'
 import {
   ASSIGNABLE_PERMISSIONS,
@@ -50,7 +50,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ code: 
     } catch {
       stored = {}
     }
-    const before = permissionsFor(code)
+    const before = permissionsFor(code, { overrides: stored })
     const added = next.filter((p) => !before.includes(p))
     const removed = before.filter((p) => !next.includes(p))
     if (!added.length && !removed.length && (reset ? !stored[code] : true)) {
@@ -65,7 +65,6 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ code: 
       update: { value },
       create: { key: RBAC_SETTING_KEY, value, description: 'Permisos por rol personalizados desde Usuarios y Roles (no editar a mano).' },
     })
-    await loadRoleOverrides()
     await audit(g.user, reset ? 'RESTABLECER_PERMISOS_ROL' : 'CAMBIAR_PERMISOS_ROL', 'Role', code, {
       agregados: added,
       quitados: removed,

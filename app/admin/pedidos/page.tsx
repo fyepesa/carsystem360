@@ -2,7 +2,7 @@ import type { Metadata } from 'next'
 import Link from 'next/link'
 import { requireStaff } from '@/lib/authz'
 import { prisma } from '@/lib/db'
-import { hasPermission } from '@/lib/rbac'
+import { hasPermission, can } from '@/lib/rbac'
 import { formatCOP, formatDate } from '@/lib/format'
 import { customerOptions } from '@/lib/scope'
 import { ORDER_STATUS_OPTIONS, PAYMENT_METHODS, QUOTATION_CHANNELS, opts } from '@/lib/catalogs'
@@ -39,17 +39,17 @@ const PAY: Record<string, { label: string; tone: PillTone }> = {
 
 export default async function PedidosPage({ searchParams }: { searchParams: Promise<{ vista?: string }> }) {
   const user = await requireStaff('orders.view', '/admin/pedidos')
-  const canCreate = hasPermission(user.role, 'orders.manage')
-  const canPay = hasPermission(user.role, 'payments.register')
-  const canPrepare = hasPermission(user.role, 'orders.prepare')
-  const canCancel = hasPermission(user.role, 'orders.cancel')
-  const seeAll = hasPermission(user.role, 'orders.view_all')
+  const canCreate = can(user, 'orders.manage')
+  const canPay = can(user, 'payments.register')
+  const canPrepare = can(user, 'orders.prepare')
+  const canCancel = can(user, 'orders.cancel')
+  const seeAll = can(user, 'orders.view_all')
   const scoped = user.role === 'ASESOR' && !seeAll
-  const canCredit = hasPermission(user.role, 'credit.manage')
+  const canCredit = can(user, 'credit.manage')
   // La cartera de toda la empresa la ven quienes ven todos los pedidos o administran el crédito.
-  const canInvoice = hasPermission(user.role, 'invoicing.issue')
-  const seeInvoices = canInvoice || hasPermission(user.role, 'accounting.view')
-  const canChannels = hasPermission(user.role, 'channels.operate')
+  const canInvoice = can(user, 'invoicing.issue')
+  const seeInvoices = canInvoice || can(user, 'accounting.view')
+  const canChannels = can(user, 'channels.operate')
   const tabs = [
     { id: 'pedidos', label: 'Pedidos' },
     ...(seeInvoices ? [{ id: 'facturas', label: 'Facturas electrónicas' }] : []),
@@ -144,7 +144,7 @@ export default async function PedidosPage({ searchParams }: { searchParams: Prom
         ))}
       </nav>
       {tab === 'canales' ? (
-        <CanalesTab canOperate={canChannels} canConfigure={hasPermission(user.role, 'channels.manage')} />
+        <CanalesTab canOperate={canChannels} canConfigure={can(user, 'channels.manage')} />
       ) : tab === 'cartera' ? (
         <CarteraTab canManage={canCredit} />
       ) : tab === 'facturas' ? (

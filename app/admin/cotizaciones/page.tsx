@@ -1,7 +1,7 @@
 import type { Metadata } from 'next'
 import { requireStaff } from '@/lib/authz'
 import { prisma } from '@/lib/db'
-import { hasPermission } from '@/lib/rbac'
+import { hasPermission, can } from '@/lib/rbac'
 import { formatCOP, formatDate } from '@/lib/format'
 import { customerOptions, ownEmployeeCode } from '@/lib/scope'
 import { LOSS_REASONS, QUOTATION_CHANNELS, QUOTATION_STATUS_OPTIONS, opts } from '@/lib/catalogs'
@@ -28,10 +28,10 @@ const STATUS: Record<string, { label: string; tone: PillTone }> = {
 
 export default async function CotizacionesPage() {
   const user = await requireStaff('quotes.view', '/admin/cotizaciones')
-  const canCreate = hasPermission(user.role, 'quotes.create')
-  const canEdit = hasPermission(user.role, 'quotes.edit')
-  const canConvert = hasPermission(user.role, 'quotes.convert')
-  const seeAll = hasPermission(user.role, 'quotes.view_all')
+  const canCreate = can(user, 'quotes.create')
+  const canEdit = can(user, 'quotes.edit')
+  const canConvert = can(user, 'quotes.convert')
+  const seeAll = can(user, 'quotes.view_all')
   const scoped = user.role === 'ASESOR' && !seeAll
 
   let rows: Awaited<ReturnType<typeof load>> = []

@@ -2,7 +2,7 @@ import type { Metadata } from 'next'
 import Link from 'next/link'
 import { requireStaff } from '@/lib/authz'
 import { prisma } from '@/lib/db'
-import { hasPermission } from '@/lib/rbac'
+import { hasPermission, can } from '@/lib/rbac'
 import { formatDateTime, formatInt } from '@/lib/format'
 import { SETTING_RULES } from '@/lib/settings'
 import { ActionDialog } from '@/components/admin/action-dialog'
@@ -26,9 +26,9 @@ function detailText(details: unknown): string {
 
 export default async function ConfiguracionPage({ searchParams }: { searchParams: Promise<{ entidad?: string; vista?: string }> }) {
   const user = await requireStaff('settings.view', '/admin/configuracion')
-  const canManage = hasPermission(user.role, 'settings.manage')
-  const canAudit = hasPermission(user.role, 'audit.view')
-  const canChannels = hasPermission(user.role, 'channels.manage')
+  const canManage = can(user, 'settings.manage')
+  const canAudit = can(user, 'audit.view')
+  const canChannels = can(user, 'channels.manage')
   const { entidad, vista } = await searchParams
   const tabs = [{ id: 'parametros', label: 'Parámetros y auditoría' }, ...(canChannels ? [{ id: 'canales', label: 'Canales de venta' }] : [])]
   const tab = tabs.find((t) => t.id === vista)?.id ?? 'parametros'

@@ -3,7 +3,7 @@ import Link from 'next/link'
 import type { Prisma } from '@prisma/client'
 import { requireStaff } from '@/lib/authz'
 import { prisma } from '@/lib/db'
-import { hasPermission } from '@/lib/rbac'
+import { hasPermission, can } from '@/lib/rbac'
 import { formatDate } from '@/lib/format'
 import { PQR_CHANNELS, PQR_TYPES, PRIORITIES, opts } from '@/lib/catalogs'
 import { customerOptions, isAdvisorScoped } from '@/lib/scope'
@@ -32,7 +32,7 @@ export default async function PqrPage({ searchParams }: { searchParams: Promise<
   const tab = vista === 'habeas' ? 'habeas' : 'pqr'
   // Solicitudes de titulares abiertas: se muestran en la pestaña aunque se esté en la otra vista.
   const habeasAbiertas = await prisma.habeasRequest.count({ where: { status: { in: ABIERTAS } } }).catch(() => null)
-  const canManage = hasPermission(user.role, 'pqr.manage')
+  const canManage = can(user, 'pqr.manage')
   const scoped = isAdvisorScoped(user)
   const code = user.employeeCode ?? '__sin_codigo__'
   const where: Prisma.CustomerRequestWhereInput = scoped ? { OR: [{ responsibleCode: code }, { responsibleCode: null }] } : {}

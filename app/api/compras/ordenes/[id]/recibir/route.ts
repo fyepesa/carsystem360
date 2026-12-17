@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/db'
 import { apiGuard, audit } from '@/lib/authz'
-import { hasPermission } from '@/lib/rbac'
+import { hasPermission, can } from '@/lib/rbac'
 import { badRequest, readJson, serverError } from '@/lib/api'
 import { FlowError, receivePurchaseOrder } from '@/lib/stock'
 
@@ -11,7 +11,7 @@ export const dynamic = 'force-dynamic'
 export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const g = await apiGuard('purchasing.view')
   if (!g.ok) return g.response
-  if (!hasPermission(g.user.role, 'purchasing.manage') && !hasPermission(g.user.role, 'inventory.move')) {
+  if (!can(g.user, 'purchasing.manage') && !can(g.user, 'inventory.move')) {
     return badRequest('No tiene permiso para recibir mercancía.', 403)
   }
   const { id } = await params

@@ -5,6 +5,7 @@ import { badRequest, serverError } from '@/lib/api'
 import { decrypt } from '@/lib/canales/cifrado'
 import { ChannelApiError } from '@/lib/canales/conectores'
 import { ChannelError, connectorFor, linkProducts, pullOrders, syncChannel, webhookUrl } from '@/lib/canales/servicio'
+import { publicBase } from '@/lib/marketing'
 
 export const dynamic = 'force-dynamic'
 export const maxDuration = 300
@@ -36,7 +37,7 @@ export async function POST(_req: Request, { params }: { params: Promise<{ id: st
       }
       case 'webhooks': {
         if (!ch.webhookSecret) return badRequest('El canal no tiene secreto de avisos.')
-        const url = webhookUrl(ch.id)
+        const url = webhookUrl(ch.id, await publicBase())
         if (!url.startsWith('https://')) return badRequest(`La dirección pública de CarSystem360 no es https (${url}). Configure NEXTAUTH_URL.`)
         const topics = await connectorFor(ch).registerWebhooks(url, decrypt(ch.webhookSecret))
         message = `Avisos registrados en la tienda (${topics.join(', ')}). Los pedidos nuevos llegarán a Pedidos › Canales.`

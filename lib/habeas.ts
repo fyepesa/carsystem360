@@ -5,7 +5,7 @@ import { createWithSerial } from '@/lib/consecutivos'
 import { deliverEmail } from '@/lib/email'
 import { respuestaAsesorEmail } from '@/lib/email-templates'
 import { hasPermission, ROLE_CODES } from '@/lib/rbac'
-import { appUrl } from '@/lib/marketing'
+import { publicBase } from '@/lib/marketing'
 import { TIPOS_SOLICITUD, claseDe, vencimiento, type TipoSolicitud } from '@/lib/privacidad-rules'
 
 export interface NuevaSolicitud {
@@ -76,7 +76,7 @@ export async function radicarSolicitud(s: NuevaSolicitud, by?: { id: string; nam
       `Recibimos su ${clase} sobre datos personales con el radicado ${created.code}.`,
       `Tipo: ${TIPOS_SOLICITUD[s.tipo]}.`,
       `Le responderemos a más tardar el ${fechaLegal(dueAt)} (plazo de la Ley 1581 de 2012). Si necesitamos más tiempo o información, se lo diremos antes de esa fecha.`,
-      `Política de tratamiento de datos: ${appUrl()}/privacidad`,
+      `Política de tratamiento de datos: ${await publicBase()}/privacidad`,
     ].join('\n\n')
     correo = await deliverEmail('habeas.acuse', created.code, respuestaAsesorEmail({ solicitud: created.code, para: s.correo, cliente: s.nombre, mensaje, asunto: `Radicado ${created.code}: su ${clase} de datos personales` }), { para: s.correo, asunto: `Radicado ${created.code}`, mensaje })
   }

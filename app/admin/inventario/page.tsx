@@ -2,7 +2,7 @@ import type { Metadata } from 'next'
 import Link from 'next/link'
 import { requireStaff } from '@/lib/authz'
 import { prisma } from '@/lib/db'
-import { hasPermission } from '@/lib/rbac'
+import { hasPermission, can } from '@/lib/rbac'
 import { formatCOP, formatInt } from '@/lib/format'
 import { MANUAL_MOVEMENTS } from '@/lib/catalogs'
 import { listWarehouses, warehouseOptions, type WarehouseOption } from '@/lib/bodegas'
@@ -48,9 +48,9 @@ export default async function InventarioPage({ searchParams }: { searchParams: P
   const user = await requireStaff('inventory.view', '/admin/inventario')
   const sp = await searchParams
   const tab: Tab = TABS.some((t) => t.id === sp.vista) ? (sp.vista as Tab) : 'existencias'
-  const canMove = hasPermission(user.role, 'inventory.move')
-  const canCount = hasPermission(user.role, 'inventory.count')
-  const canApprove = hasPermission(user.role, 'inventory.adjust_approve')
+  const canMove = can(user, 'inventory.move')
+  const canCount = can(user, 'inventory.count')
+  const canApprove = can(user, 'inventory.adjust_approve')
 
   let products: Awaited<ReturnType<typeof loadProducts>> = []
   let warehouses: WarehouseOption[] = []

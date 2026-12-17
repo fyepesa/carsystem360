@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import bcrypt from 'bcryptjs';
 import { z } from 'zod';
 import { prisma } from '@/lib/db';
+import { emailInUse, registerEmail } from '@/lib/plataforma/directorio';
 import { sharedRateLimit, clientIp } from '@/lib/rate-limit';
 import { withConsent } from '@/lib/email-marketing-rules';
 import { recordConsent, requestMeta } from '@/lib/privacidad';
@@ -37,7 +38,7 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: parsed.error.issues?.[0]?.message ?? 'Datos inválidos.' }, { status: 400 });
   }
   const { name, email, password, phone, city, dataConsent, promoConsent } = parsed.data;
-  const exists = await prisma.user.findUnique({ where: { email }, select: { id: true } });
+  const exists = (await prisma.user.findUnique({ where: { email }, select: { id: true } })) || (await emailInUse(email));
   if (exists) return NextResponse.json({ error: 'Ya existe una cuenta con este correo.' }, { status: 409 });
 
   try {
@@ -60,6 +61,7 @@ export async function POST(req: Request) {
       await tx.auditLog.create({ data: { userId: u.id, userName: name, action: 'REGISTRO_CLIENTE', entity: 'User', entityId: u.id } });
       return u;
     });
+    await registerEmail(email);
     return NextResponse.json({ ok: true, id: user.id }, { status: 201 });
   } catch (e) {
     console.error('Error en registro', e);

@@ -2,7 +2,7 @@ import type { Metadata } from 'next'
 import Link from 'next/link'
 import { requireStaff } from '@/lib/authz'
 import { prisma } from '@/lib/db'
-import { hasPermission } from '@/lib/rbac'
+import { hasPermission, can } from '@/lib/rbac'
 import { formatCOP, formatDate, formatInt } from '@/lib/format'
 import { ActionDialog } from '@/components/admin/action-dialog'
 import { LineItemsDialog } from '@/components/admin/line-items-dialog'
@@ -26,10 +26,10 @@ const STATUS: Record<string, { label: string; tone: PillTone }> = {
 export default async function ComprasPage({ searchParams }: { searchParams: Promise<{ vista?: string }> }) {
   const user = await requireStaff('purchasing.view', '/admin/compras')
   const { vista } = await searchParams
-  const canManage = hasPermission(user.role, 'purchasing.manage')
-  const canReceive = canManage || hasPermission(user.role, 'inventory.move')
-  const canPayables = hasPermission(user.role, 'payables.manage')
-  const seePayables = canPayables || hasPermission(user.role, 'accounting.view')
+  const canManage = can(user, 'purchasing.manage')
+  const canReceive = canManage || can(user, 'inventory.move')
+  const canPayables = can(user, 'payables.manage')
+  const seePayables = canPayables || can(user, 'accounting.view')
   const tab = vista === 'reorden' ? 'reorden' : vista === 'cxp' && seePayables ? 'cxp' : 'ordenes'
 
   let orders: Awaited<ReturnType<typeof loadOrders>> = []

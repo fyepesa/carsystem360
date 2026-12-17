@@ -3,7 +3,7 @@ import type { Prisma } from '@prisma/client'
 import { Search, Users, Package, FileText, SearchX } from 'lucide-react'
 import { prisma } from '@/lib/db'
 import { requireStaff } from '@/lib/authz'
-import { hasPermission } from '@/lib/rbac'
+import { hasPermission, can } from '@/lib/rbac'
 import { formatCOP, formatDate } from '@/lib/format'
 
 export const dynamic = 'force-dynamic'
@@ -23,11 +23,11 @@ export default async function BuscarPage({ searchParams }: { searchParams: Promi
   const sp = await searchParams
   const q = (sp?.q ?? '').trim().slice(0, 80)
 
-  const canCustomers = hasPermission(user.role, 'crm.view')
-  const canProducts = hasPermission(user.role, 'catalog.view')
-  const canQuotes = hasPermission(user.role, 'quotes.view')
-  const ownOnlyCustomers = !hasPermission(user.role, 'crm.view_all')
-  const ownOnlyQuotes = !hasPermission(user.role, 'quotes.view_all')
+  const canCustomers = can(user, 'crm.view')
+  const canProducts = can(user, 'catalog.view')
+  const canQuotes = can(user, 'quotes.view')
+  const ownOnlyCustomers = !can(user, 'crm.view_all')
+  const ownOnlyQuotes = !can(user, 'quotes.view_all')
   const advisor = user.employeeCode ?? '__sin_codigo__'
 
   let customers: { id: string; code: string; name: string; city: string | null; type: string }[] = []

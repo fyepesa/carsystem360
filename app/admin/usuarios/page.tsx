@@ -1,18 +1,63 @@
 import type { Metadata } from 'next'
+import Link from 'next/link'
 import { KeyRound, ShieldCheck, Users } from 'lucide-react'
-import { requireStaff } from '@/lib/authz'
+import { getAccessContext, requireStaff } from '@/lib/authz'
 import { prisma } from '@/lib/db'
-import { ASSIGNABLE_PERMISSIONS, EDITABLE_ROLES, PERMISSIONS, ROLES, ROLE_CODES, defaultPermissionsFor, hasPermission, isCustomized, permissionsFor, roleName, type RoleCode } from '@/lib/rbac'
+import { ASSIGNABLE_PERMISSIONS, EDITABLE_ROLES, PERMISSIONS, ROLES, ROLE_CODES, defaultPermissionsFor, can, isCustomized, permissionsFor, roleName, type RoleCode } from '@/lib/rbac'
 import { RolePermissionsEditor, type PermGroup } from '@/components/admin/role-permissions-editor'
 import { formatDateTime, initials } from '@/lib/format'
 import { ActionDialog } from '@/components/admin/action-dialog'
+import { EmpresasTab } from '@/components/admin/plataforma/empresas-tab'
 
 export const dynamic = 'force-dynamic'
 export const metadata: Metadata = { title: 'Usuarios y Roles' }
 
-export default async function UsuariosPage() {
+function Tabs({ active }: { active: 'usuarios' | 'empresas' }) {
+  const tabs = [
+    { id: 'usuarios', label: 'Usuarios y roles', href: '/admin/usuarios' },
+    { id: 'empresas', label: 'Empresas (multiempresa)', href: '/admin/usuarios?vista=empresas' },
+  ] as const
+  return (
+    <nav aria-label="Vistas de Usuarios y Roles" className="flex flex-wrap gap-2">
+      {tabs.map((t) => (
+        <Link
+          key={t.id}
+          href={t.href}
+          aria-current={active === t.id ? 'page' : undefined}
+          className={`rounded-full border px-4 py-1.5 text-sm font-medium transition ${active === t.id ? 'border-transparent bg-primary text-primary-foreground' : 'bg-background hover:bg-muted'}`}
+        >
+          {t.label}
+        </Link>
+      ))}
+    </nav>
+  )
+}
+
+export default async function UsuariosPage({ searchParams }: { searchParams: Promise<{ vista?: string; filtro?: string; empresa?: string }> }) {
   const me = await requireStaff('users.view', '/admin/usuarios')
-  const canManage = hasPermission(me.role, 'users.manage')
+  const sp = (await searchParams) ?? {}
+  // Pestaña Empresas: solo el administrador de la plataforma (Administrador de la empresa principal).
+  if (sp.vista === 'empresas' && me.isPlatformAdmin) {
+    return (
+      <div className="mx-auto max-w-6xl space-y-6 px-4 py-6 sm:px-6 lg:px-8">
+        <section className="surface-card flex flex-col gap-4 p-6 sm:flex-row sm:items-center">
+          <span className="grid h-12 w-12 shrink-0 place-items-center rounded-xl bg-navy text-white shadow-sm dark:bg-electric">
+            <ShieldCheck className="h-6 w-6" />
+          </span>
+          <div className="flex-1">
+            <h1 className="text-2xl font-bold tracking-tight">Usuarios y Roles</h1>
+            <p className="mt-1 text-sm text-muted-foreground">Empresas de la plataforma: revise las solicitudes de registro, apruébelas y defina sus módulos.</p>
+          </div>
+        </section>
+        <Tabs active="empresas" />
+        <EmpresasTab filtro={sp.filtro} empresaId={sp.empresa} />
+      </div>
+    )
+  }
+  const canManage = can(me, 'users.manage')
+  const access = await getAccessContext()
+  // El editor muestra lo personalizado sin recortar por módulos (así no se pierde al reactivar un módulo).
+  const own = { overrides: access.overrides }
   // Solo el Administrador cambia permisos de roles (la API lo vuelve a exigir).
   const canEditRoles = canManage && me.role === 'ADMIN'
   const permGroups: PermGroup[] = []
@@ -120,6 +165,8 @@ export default async function UsuariosPage() {
         )}
       </section>
 
+      {me.isPlatformAdmin && <Tabs active="usuarios" />}
+
       <section className="surface-card overflow-hidden">
         <div className="px-6 py-4">
           <h2 className="text-base font-semibold">Usuarios registrados</h2>
@@ -210,8 +257,8 @@ export default async function UsuariosPage() {
               <p className="text-sm font-semibold">{ROLES[code].name}</p>
               <p className="mt-1 text-xs text-muted-foreground">{ROLES[code].description}</p>
               <p className="mt-3 text-xs">
-                <span className="font-semibold text-electric">{permissionsFor(code).length}</span> permisos
-                {isCustomized(code) && <span className="text-amber-600"> (personalizado)</span>} ·{' '}
+                <span className="font-semibold text-electric">{permissionsFor(code, access).length}</span> permisos
+                {isCustomized(code, own) && <span className="text-amber-600"> (personalizado)</span>} ·{' '}
                 <span className="font-semibold">{byRole.get(code) ?? 0}</span> usuarios
               </p>
             </div>
@@ -229,9 +276,9 @@ export default async function UsuariosPage() {
               code,
               name: ROLES[code].name,
               description: ROLES[code].description,
-              permisos: permissionsFor(code),
+              permisos: permissionsFor(code, own),
               predeterminados: defaultPermissionsFor(code),
-              personalizado: isCustomized(code),
+              personalizado: isCustomized(code, own),
             }))}
             groups={permGroups}
           />

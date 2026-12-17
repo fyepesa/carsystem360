@@ -1,7 +1,7 @@
 import type { Metadata } from 'next'
 import Link from 'next/link'
 import { requireStaff } from '@/lib/authz'
-import { hasPermission } from '@/lib/rbac'
+import { hasPermission, can } from '@/lib/rbac'
 import { ModuleHeader, RoleActions } from '@/components/admin/module-ui'
 import { ActionDialog } from '@/components/admin/action-dialog'
 import { syncPending } from '@/lib/contabilidad/sincronizar'
@@ -41,8 +41,8 @@ export default async function ContabilidadPage({ searchParams }: { searchParams:
   const user = await requireStaff('accounting.view', '/admin/contabilidad')
   const sp = await searchParams
   const tab = TABS.find((t) => t.id === sp.vista)?.id ?? 'resumen'
-  const canManage = hasPermission(user.role, 'accounting.manage')
-  const canClose = hasPermission(user.role, 'accounting.close')
+  const canManage = can(user, 'accounting.manage')
+  const canClose = can(user, 'accounting.close')
 
   // Al entrar se contabiliza lo pendiente (idempotente): pagos recibidos y facturas aceptadas sin comprobante.
   let sync: Awaited<ReturnType<typeof syncPending>> | null = null
@@ -64,8 +64,8 @@ export default async function ContabilidadPage({ searchParams }: { searchParams:
         { label: 'Consultar libros e informes', allowed: true },
         { label: 'Notas contables y parametrización', allowed: canManage },
         { label: 'Cerrar periodos', allowed: canClose },
-        { label: 'Emitir facturas (en Ventas y pedidos)', allowed: hasPermission(user.role, 'invoicing.issue') },
-        { label: 'Cuentas por pagar (en Compras)', allowed: hasPermission(user.role, 'payables.manage') },
+        { label: 'Emitir facturas (en Ventas y pedidos)', allowed: can(user, 'invoicing.issue') },
+        { label: 'Cuentas por pagar (en Compras)', allowed: can(user, 'payables.manage') },
       ]} />
       <nav aria-label="Vistas" className="flex flex-wrap gap-2">
         {TABS.map((t) => (

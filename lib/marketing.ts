@@ -80,8 +80,17 @@ export function appUrl(): string {
   const u = process.env.NEXTAUTH_URL || (process.env.VERCEL_PROJECT_PRODUCTION_URL ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}` : 'http://localhost:3000')
   return u.replace(/\/$/, '')
 }
-export function unsubscribeLink(customerId: string, tipo: 'seguimiento' | 'promociones' = 'seguimiento'): string {
-  return `${appUrl()}/baja?c=${encodeURIComponent(customerId)}&t=${unsubscribeToken(customerId)}${tipo === 'promociones' ? '&tipo=promociones' : ''}`
+/**
+ * Dirección pública de la empresa actual: la principal usa la raíz; las demás, /e/<slug> (ver proxy.ts).
+ * Úsela en los enlaces que abre un visitante sin sesión (catálogo, baja, privacidad, clics de correos).
+ */
+export async function publicBase(): Promise<string> {
+  const { currentTenant, PRINCIPAL_SCHEMA } = await import('@/lib/plataforma/tenancy')
+  const t = await currentTenant()
+  return t.schema === PRINCIPAL_SCHEMA || !t.slug ? appUrl() : `${appUrl()}/e/${t.slug}`
+}
+export function unsubscribeLink(customerId: string, tipo: 'seguimiento' | 'promociones' = 'seguimiento', base = appUrl()): string {
+  return `${base}/baja?c=${encodeURIComponent(customerId)}&t=${unsubscribeToken(customerId)}${tipo === 'promociones' ? '&tipo=promociones' : ''}`
 }
 
 // ───────────── Campañas ─────────────
@@ -230,10 +239,11 @@ export async function processReminders(now = new Date()): Promise<ReminderRun> {
       select: { id: true },
     })
     const asunto = `Su cotización ${q.number} sigue disponible`
-    const enlaceBaja = unsubscribeLink(q.customer.id)
+    const base = await publicBase()
+    const enlaceBaja = unsubscribeLink(q.customer.id, 'seguimiento', base)
     const estado = q.customer.email
       ? await deliverEmail('recordatorio.cotizacion', q.number,
-          recordatorioEmail({ para: q.customer.email, asunto, mensaje, enlaceBaja, enlace: `${appUrl()}/catalogo`, cliente: q.customer.id }),
+          recordatorioEmail({ para: q.customer.email, asunto, mensaje, enlaceBaja, enlace: `${base}/catalogo`, cliente: q.customer.id }),
           { cotizacion: q.number, para: q.customer.email, cliente: q.customer.name, numero: due.numero, version, asunto, mensaje, enlaceBaja },
           `recordatorio-${q.number}-${due.numero}`,
         )

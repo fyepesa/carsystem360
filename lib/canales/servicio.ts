@@ -23,9 +23,10 @@ export function readCredentials(ch: Pick<SalesChannel, 'credentials'>): AnyCrede
   return JSON.parse(decrypt(ch.credentials)) as AnyCredentials
 }
 
-export function webhookUrl(channelId: string): string {
-  const base = process.env.NEXTAUTH_URL || (process.env.VERCEL_PROJECT_PRODUCTION_URL ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}` : 'http://localhost:3000')
-  return `${base.replace(/\/+$/, '')}/api/publico/canales/${channelId}/webhook`
+/** Dirección de avisos del canal. `base` = publicBase() (incluye /e/<slug> en las empresas que no son la principal). */
+export function webhookUrl(channelId: string, base?: string): string {
+  const b = base || process.env.NEXTAUTH_URL || (process.env.VERCEL_PROJECT_PRODUCTION_URL ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}` : 'http://localhost:3000')
+  return `${b.replace(/\/+$/, '')}/api/publico/canales/${channelId}/webhook`
 }
 
 /** Conector de la plataforma con las credenciales descifradas. El token temporal de Shopify se renueva y se guarda cifrado. */

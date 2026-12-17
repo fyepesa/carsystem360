@@ -1,5 +1,5 @@
 import { requireStaff } from '@/lib/authz'
-import { navForRole, roleName } from '@/lib/rbac'
+import { navFor, roleName } from '@/lib/rbac'
 import { prisma } from '@/lib/db'
 import { AdminShell } from '@/components/admin/admin-shell'
 import type { ShellNavItem, ShellNotification } from '@/components/admin/nav-icons'
@@ -9,7 +9,7 @@ export const dynamic = 'force-dynamic'
 export default async function AdminLayout({ children }: { children: React.ReactNode }) {
   const user = await requireStaff()
 
-  const nav: ShellNavItem[] = navForRole(user.role).map((s) => ({
+  const nav: ShellNavItem[] = navFor(user).map((s) => ({
     key: s.key,
     label: s.label,
     href: s.href,

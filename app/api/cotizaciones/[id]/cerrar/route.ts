@@ -3,7 +3,7 @@ import { z } from 'zod'
 import { prisma } from '@/lib/db'
 import { apiGuard, audit } from '@/lib/authz'
 import { badRequest, optText, parseBody, serverError } from '@/lib/api'
-import { hasPermission } from '@/lib/rbac'
+import { hasPermission, can } from '@/lib/rbac'
 import { ownEmployeeCode } from '@/lib/scope'
 import { LOSS_REASONS } from '@/lib/catalogs'
 import { QuoteFlowError, convertQuotation } from '@/lib/quote-close'
@@ -54,7 +54,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
       return NextResponse.json({ message: `Cotización ${q.number} cerrada como perdida (${d.motivo}).` })
     }
 
-    if (!hasPermission(g.user.role, 'quotes.convert')) return badRequest('No tiene permiso para cerrar ventas (convertir en pedido).', 403)
+    if (!can(g.user, 'quotes.convert')) return badRequest('No tiene permiso para cerrar ventas (convertir en pedido).', 403)
     const order = await prisma.$transaction(async (tx) => {
       // Solo si sigue abierta: dos cierres simultáneos no generan dos pedidos.
       const open = await tx.quotation.updateMany({ where: { id, status: { notIn: [...CLOSED] as never } }, data: { status: 'ACEPTADA', ...assign } })

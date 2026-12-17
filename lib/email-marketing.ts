@@ -8,7 +8,7 @@ import { getSetting } from '@/lib/settings'
 import { EMAIL_PROVIDERS, deliverEmail, deliverEmailDetailed, emailProvider, resendSentToday } from '@/lib/email'
 import { oneClickUrl } from '@/lib/email-templates'
 import { createWithSerial } from '@/lib/consecutivos'
-import { appUrl, launchOffer, loadCampaigns, loadRfm, unsubscribeLink } from '@/lib/marketing'
+import { appUrl, launchOffer, publicBase, loadCampaigns, loadRfm, unsubscribeLink } from '@/lib/marketing'
 import { offerActive } from '@/lib/marketing-rules'
 import {
   PLANTILLA_DEFECTO, cupoDisponible, describeSegment, fillVars, matchesSegment, promoStatus, renderPromoEmail,
@@ -118,8 +118,8 @@ export function verifyClick(campaign: string, customerId: string, token: string)
   const b = Buffer.from(token)
   return a.length === b.length && timingSafeEqual(a, b)
 }
-export function clickLink(campaign: string, customerId: string): string {
-  return `${appUrl()}/api/publico/clic?m=${encodeURIComponent(campaign)}&u=${encodeURIComponent(customerId)}&t=${clickToken(campaign, customerId)}`
+export function clickLink(campaign: string, customerId: string, base = appUrl()): string {
+  return `${base}/api/publico/clic?m=${encodeURIComponent(campaign)}&u=${encodeURIComponent(customerId)}&t=${clickToken(campaign, customerId)}`
 }
 export function linkCode(campaignCode: string): string {
   return `EMAIL-${campaignCode.replace(/^CMP-/, '')}`
@@ -142,12 +142,13 @@ function personalize(input: Pick<EnvioInput, 'asunto' | 'mensaje'>, vars: Record
 /** Correo de prueba al usuario que lo pide (no cuenta en métricas ni crea campaña). */
 export async function sendTest(input: Omit<EnvioInput, 'filtro'>): Promise<{ status: string; detalle?: string }> {
   const { vars } = await offerVars()
-  const enlace = `${appUrl()}/catalogo`
-  const mail = personalize(input, vars, input.usuario.name.split(' ')[0], enlace, `${appUrl()}/baja`)
+  const base = await publicBase()
+  const enlace = `${base}/catalogo`
+  const mail = personalize(input, vars, input.usuario.name.split(' ')[0], enlace, `${base}/baja`)
   const asunto = `[PRUEBA] ${mail.asunto}`
   return deliverEmailDetailed(EMAIL_EVENT, 'PRUEBA', { para: input.usuario.email, asunto, html: mail.html, texto: mail.texto }, {
     prueba: true, para: input.usuario.email, cliente: input.usuario.name,
-    asunto, html: mail.html, texto: mail.texto, enlaceBaja: `${appUrl()}/baja`,
+    asunto, html: mail.html, texto: mail.texto, enlaceBaja: `${base}/baja`,
   })
 }
 
@@ -173,14 +174,15 @@ export async function sendCampaign(input: EnvioInput): Promise<EnvioResult> {
     })
   })
 
+  const base = await publicBase()
   const counts = { ENVIADO: 0, ERROR: 0, NO_CONFIGURADO: 0 }
   // De a 4 en paralelo con una pausa corta: Resend admite 10 solicitudes por segundo y Make recibe el lote sin saturarse.
   for (let i = 0; i < lote.length; i += 4) {
     const t0 = Date.now()
     const results = await Promise.all(
       lote.slice(i, i + 4).map((r) => {
-        const enlace = clickLink(campaign.code, r.id)
-        const baja = `${unsubscribeLink(r.id, 'promociones')}&m=${encodeURIComponent(campaign.code)}`
+        const enlace = clickLink(campaign.code, r.id, base)
+        const baja = `${unsubscribeLink(r.id, 'promociones', base)}&m=${encodeURIComponent(campaign.code)}`
         const mail = personalize(input, vars, r.saludo, enlace, baja)
         return deliverEmail(EMAIL_EVENT, campaign.code,
           { para: r.correo!, asunto: mail.asunto, html: mail.html, texto: mail.texto, bajaUrl: oneClickUrl(baja), cliente: r.id },

@@ -3,7 +3,7 @@ import Link from 'next/link'
 import { notFound } from 'next/navigation'
 import { CheckCircle2, Construction, Database, LayoutDashboard, Lock } from 'lucide-react'
 import { requireStaff } from '@/lib/authz'
-import { NAV_SECTIONS, PERMISSIONS, PERMISSION_CODES, hasPermission, type PermissionCode } from '@/lib/rbac'
+import { NAV_SECTIONS, PERMISSIONS, PERMISSION_CODES, hasPermission, can, type PermissionCode } from '@/lib/rbac'
 import { navIcon } from '@/components/admin/nav-icons'
 import { moduleStats, type Tone } from './stats'
 
@@ -92,7 +92,7 @@ export default async function ModulePage({ params }: { params: Promise<{ modulo:
           </p>
           <ul className="mt-4 grid gap-2 sm:grid-cols-2">
             {capabilities.map((p) => {
-              const allowed = hasPermission(user.role, p)
+              const allowed = can(user, p)
               return (
                 <li key={p} className="flex items-start gap-2.5 rounded-lg bg-muted/50 px-3 py-2.5 text-sm">
                   {allowed ? (

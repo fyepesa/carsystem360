@@ -3,7 +3,7 @@ import Link from 'next/link'
 import type { Prisma } from '@prisma/client'
 import { requireStaff } from '@/lib/authz'
 import { prisma } from '@/lib/db'
-import { hasPermission } from '@/lib/rbac'
+import { hasPermission, can } from '@/lib/rbac'
 import { formatDate } from '@/lib/format'
 import { ActionDialog, type ActionField } from '@/components/admin/action-dialog'
 import { DataTable, LoadError, ModuleHeader, Pill, RoleActions } from '@/components/admin/module-ui'
@@ -33,8 +33,8 @@ const FIELDS: ActionField[] = [
 
 export default async function ClientesPage({ searchParams }: { searchParams: Promise<{ vista?: string; q?: string }> }) {
   const user = await requireStaff('crm.view', '/admin/clientes')
-  const canCreate = hasPermission(user.role, 'crm.create')
-  const seeAll = hasPermission(user.role, 'crm.view_all')
+  const canCreate = can(user, 'crm.create')
+  const seeAll = can(user, 'crm.view_all')
   const { vista, q } = await searchParams
   // El registro de autorizaciones abarca a todos los clientes: solo para quien ve todos.
   const tab = vista === 'autorizaciones' && seeAll ? 'autorizaciones' : 'clientes'

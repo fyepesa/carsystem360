@@ -8,7 +8,7 @@ import { computeLines, itemsSchema } from '@/lib/pricing'
 import { customerInScope, ownEmployeeCode } from '@/lib/scope'
 import { QUOTATION_CHANNELS } from '@/lib/catalogs'
 import { minMarginPct, quoteValidityDays } from '@/lib/settings'
-import { hasPermission } from '@/lib/rbac'
+import { hasPermission, can } from '@/lib/rbac'
 
 export const dynamic = 'force-dynamic'
 
@@ -37,7 +37,7 @@ export async function POST(req: Request) {
     }
     const advisorCode = await ownEmployeeCode(g.user)
     const computed = await computeLines(prisma, d.items, {
-      mode: 'sale', withTax: true, allowDiscount: hasPermission(g.user.role, 'quotes.approve_discount'), minMarginPct: await minMarginPct(),
+      mode: 'sale', withTax: true, allowDiscount: can(g.user, 'quotes.approve_discount'), minMarginPct: await minMarginPct(),
     })
     if ('error' in computed) return badRequest(computed.error)
     // Sin fecha explícita, la vigencia sale del parámetro del sistema cotizaciones.vigencia_dias.

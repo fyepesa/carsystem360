@@ -2,7 +2,8 @@ import NextAuth, { CredentialsSignin } from 'next-auth';
 import Credentials from 'next-auth/providers/credentials';
 import { PrismaAdapter } from '@auth/prisma-adapter';
 import bcrypt from 'bcryptjs';
-import { prisma } from '@/lib/db';
+import { basePrisma } from '@/lib/db';
+import { PRINCIPAL, clientForSchema, tenantById } from '@/lib/plataforma/tenancy';
 import { ipFrom, loginBlocked, recordLoginFailure } from '@/lib/login-guard';
 
 class InactiveUserError extends CredentialsSignin {
@@ -13,8 +14,32 @@ class TooManyAttemptsError extends CredentialsSignin {
   code = 'limite';
 }
 
+class CompanyPendingError extends CredentialsSignin {
+  code = 'empresa_pendiente';
+}
+
+class CompanyRejectedError extends CredentialsSignin {
+  code = 'empresa_rechazada';
+}
+
+class CompanySuspendedError extends CredentialsSignin {
+  code = 'empresa_suspendida';
+}
+
+/** Si el correo es de una solicitud de empresa aún sin aprobar, explica el estado en vez de «clave incorrecta». */
+async function companyRequestStatus(email: string, password: string): Promise<void> {
+  const req = await basePrisma.company.findFirst({
+    where: { adminEmail: email, provisionedAt: null },
+    orderBy: { createdAt: 'desc' },
+    select: { status: true, adminPasswordHash: true },
+  });
+  if (!req?.adminPasswordHash || !(await bcrypt.compare(password, req.adminPasswordHash))) return;
+  if (req.status === 'RECHAZADA') throw new CompanyRejectedError();
+  throw new CompanyPendingError();
+}
+
 export const { handlers, auth, signIn, signOut } = NextAuth({
-  adapter: PrismaAdapter(prisma),
+  adapter: PrismaAdapter(basePrisma),
   trustHost: true,
   session: { strategy: 'jwt', maxAge: 8 * 60 * 60 }, // jornada laboral: 8 horas
   pages: { signIn: '/login', error: '/login' },
@@ -31,19 +56,29 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         if (!email || !password) return null;
         // Fuerza bruta: límite por IP y por cuenta antes de consultar la contraseña.
         const ip = ipFrom(request?.headers);
-        if ((await loginBlocked(prisma, email, ip)) !== null) throw new TooManyAttemptsError();
-        const user = await prisma.user.findUnique({ where: { email } });
+        if ((await loginBlocked(basePrisma, email, ip)) !== null) throw new TooManyAttemptsError();
+        // Multiempresa: el directorio dice en qué empresa está el correo; si no aparece, es de la principal.
+        const dir = await basePrisma.userDirectory.findUnique({ where: { email } });
+        const tenant = dir ? await tenantById(dir.companyId) : PRINCIPAL;
+        const db = tenant ? clientForSchema(tenant.schema) : null;
+        const user = db ? await db.user.findUnique({ where: { email } }) : null;
         const ok = !!user?.password && !user?.deletedAt && (await bcrypt.compare(password, user.password));
-        if (!user || !ok) {
-          await recordLoginFailure(prisma, email, ip);
+        if (!user || !ok || !db || !tenant) {
+          if (!user) await companyRequestStatus(email, password);
+          await recordLoginFailure(basePrisma, email, ip);
           return null;
         }
+        if (dir) {
+          const company = await basePrisma.company.findUnique({ where: { id: dir.companyId }, select: { status: true } });
+          if (company?.status === 'SUSPENDIDA') throw new CompanySuspendedError();
+          if (company?.status !== 'APROBADA') throw new CompanyPendingError();
+        }
         if (!user.active) throw new InactiveUserError();
-        await prisma.user.update({ where: { id: user.id }, data: { lastLoginAt: new Date() } });
-        await prisma.auditLog.create({
+        await db.user.update({ where: { id: user.id }, data: { lastLoginAt: new Date() } });
+        await db.auditLog.create({
           data: { userId: user.id, userName: user.name ?? user.email, action: 'INICIO_SESION', entity: 'User', entityId: user.id },
         });
-        return { id: user.id, name: user.name ?? user.email, email: user.email, role: user.roleCode };
+        return { id: user.id, name: user.name ?? user.email, email: user.email, role: user.roleCode, companyId: tenant.companyId };
       },
     }),
   ],
@@ -52,6 +87,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
       if (user) {
         token.id = String(user?.id ?? '');
         token.role = user?.role ?? 'CLIENTE';
+        token.companyId = user?.companyId ?? 'principal';
       }
       return token;
     },
@@ -59,6 +95,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
       if (session?.user) {
         session.user.id = String(token?.id ?? '');
         session.user.role = token?.role ?? 'CLIENTE';
+        session.user.companyId = token?.companyId ?? 'principal';
       }
       return session;
     },

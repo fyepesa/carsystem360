@@ -3,7 +3,7 @@ import Link from 'next/link'
 import { Info } from 'lucide-react'
 import { requireStaff } from '@/lib/authz'
 import { prisma } from '@/lib/db'
-import { hasPermission } from '@/lib/rbac'
+import { hasPermission, can } from '@/lib/rbac'
 import { formatDate, formatInt } from '@/lib/format'
 import { ROUTE_SHIFTS, opts } from '@/lib/catalogs'
 import { ActionDialog } from '@/components/admin/action-dialog'
@@ -20,7 +20,7 @@ const TABS = [
 
 export default async function LogisticaPage({ searchParams }: { searchParams: Promise<{ vista?: string; fecha?: string; jornada?: string }> }) {
   const user = await requireStaff('logistics.view', '/admin/logistica')
-  const canManage = hasPermission(user.role, 'logistics.manage')
+  const canManage = can(user, 'logistics.manage')
   const sp = await searchParams
   const tab = sp.vista === 'mapa' ? 'mapa' : 'rutas'
   const nav = (

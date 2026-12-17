@@ -1,6 +1,5 @@
-import { afterEach, describe, expect, it } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import {
-  applyRoleOverrides,
   defaultPermissionsFor,
   hasPermission,
   isEditableRole,
@@ -8,8 +7,6 @@ import {
   sanitizeRoleOverrides,
   validateRolePermissions,
 } from '../lib/rbac'
-
-afterEach(() => applyRoleOverrides({}))
 
 describe('permisos editables por rol', () => {
   it('solo se editan los roles internos distintos del Administrador', () => {
@@ -44,14 +41,14 @@ describe('permisos editables por rol', () => {
   it('los permisos personalizados reemplazan a los predeterminados en las verificaciones y el menú', () => {
     expect(hasPermission('MARKETING', 'pricing.promotions')).toBe(false)
     expect(hasPermission('MARKETING', 'marketing.manage')).toBe(true)
-    applyRoleOverrides(sanitizeRoleOverrides({ MARKETING: ['dashboard.view', 'marketing.view', 'pricing.promotions'] }))
-    expect(hasPermission('MARKETING', 'pricing.promotions')).toBe(true)
-    expect(hasPermission('MARKETING', 'marketing.manage')).toBe(false)
-    expect(navForRole('MARKETING').map((s) => s.key)).toEqual(['dashboard', 'marketing'])
+    const ctx = { overrides: sanitizeRoleOverrides({ MARKETING: ['dashboard.view', 'marketing.view', 'pricing.promotions'] }) }
+    expect(hasPermission('MARKETING', 'pricing.promotions', ctx)).toBe(true)
+    expect(hasPermission('MARKETING', 'marketing.manage', ctx)).toBe(false)
+    expect(navForRole('MARKETING', ctx).map((s) => s.key)).toEqual(['dashboard', 'marketing'])
     // El Administrador conserva siempre la gestión de usuarios y roles.
-    expect(hasPermission('ADMIN', 'users.manage')).toBe(true)
+    expect(hasPermission('ADMIN', 'users.manage', ctx)).toBe(true)
     expect(defaultPermissionsFor('MARKETING')).toContain('marketing.manage')
-    applyRoleOverrides({})
+    // Sin personalización (otra empresa) rigen los predeterminados: no hay estado compartido.
     expect(hasPermission('MARKETING', 'marketing.manage')).toBe(true)
   })
 })

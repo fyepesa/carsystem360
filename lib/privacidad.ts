@@ -5,6 +5,7 @@ import { prisma } from '@/lib/db'
 import { getEmpresa } from '@/lib/contabilidad/config'
 import { getSetting } from '@/lib/settings'
 import { POLITICA_VERSION, PROPOSITOS, ESTADOS_AUTORIZACION, estadoVigente, modoSupresion, type EstadoConsentimiento, type Proposito } from '@/lib/privacidad-rules'
+import { releaseEmail } from '@/lib/plataforma/directorio'
 
 type Db = Prisma.TransactionClient | typeof prisma
 
@@ -185,8 +186,9 @@ export async function suprimirTitular(
       specialty: null, commPreferences: null, dataConsent: 'No', active: false, deletedAt: new Date(),
     },
   })
-  const portal = await tx.user.findFirst({ where: { customerId }, select: { id: true } })
+  const portal = await tx.user.findFirst({ where: { customerId }, select: { id: true, email: true } })
   if (portal) {
+    await releaseEmail(portal.email)
     await tx.session.deleteMany({ where: { userId: portal.id } })
     await tx.user.update({ where: { id: portal.id }, data: { name: anon, email: `suprimido-${portal.id}@invalid.local`, phone: null, password: null, active: false, deletedAt: new Date() } })
   }

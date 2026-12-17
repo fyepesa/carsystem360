@@ -9,7 +9,7 @@ import { responseHours, validUntilFrom } from '@/lib/price-rules'
 import { minMarginPct, quoteValidityDays } from '@/lib/settings'
 import { deliverEmail, internalRecipients } from '@/lib/email'
 import { avisoInternoEmail, cotizacionEmail } from '@/lib/email-templates'
-import { appUrl } from '@/lib/marketing'
+import { appUrl, publicBase } from '@/lib/marketing'
 import { clientIp, sharedRateLimit } from '@/lib/rate-limit'
 import { SOLICITUD_CHANNELS } from '@/lib/catalogs'
 import { analyzeInteraction } from '@/lib/ai-inbox'
@@ -291,7 +291,7 @@ export async function POST(req: Request) {
     const correo = await deliverEmail('cotizacion.automatica', q.number, cotizacionEmail({
       cotizacion: q.number, para: d.correo, cliente: customer.name, canal: d.canal, lineas,
       subtotal: Number(q.subtotal), descuento: Number(q.discount), iva: Number(q.tax), total: Number(q.total),
-      vigenteHasta, oferta: ofertaTexto, pendientesAsesor, enlace: `${appUrl()}/catalogo`,
+      vigenteHasta, oferta: ofertaTexto, pendientesAsesor, enlace: `${await publicBase()}/catalogo`,
     }), {
       cotizacion: q.number, para: d.correo, cliente: customer.name, canal: d.canal,
       // Campos de un producto (compatibles con el correo actual). Con varios productos: sku y producto listan todos,
