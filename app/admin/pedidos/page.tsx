@@ -14,6 +14,7 @@ import type { PillTone } from '@/components/admin/module-ui'
 import { CarteraTab } from '@/components/admin/pedidos/cartera-tab'
 import { FacturasTab } from '@/components/admin/pedidos/facturas-tab'
 import { FacturarDialog } from '@/components/admin/pedidos/facturar-dialog'
+import { CanalesTab } from '@/components/admin/pedidos/canales-tab'
 
 export const dynamic = 'force-dynamic'
 export const metadata: Metadata = { title: 'Ventas y pedidos' }
@@ -48,10 +49,12 @@ export default async function PedidosPage({ searchParams }: { searchParams: Prom
   // La cartera de toda la empresa la ven quienes ven todos los pedidos o administran el crédito.
   const canInvoice = hasPermission(user.role, 'invoicing.issue')
   const seeInvoices = canInvoice || hasPermission(user.role, 'accounting.view')
+  const canChannels = hasPermission(user.role, 'channels.operate')
   const tabs = [
     { id: 'pedidos', label: 'Pedidos' },
     ...(seeInvoices ? [{ id: 'facturas', label: 'Facturas electrónicas' }] : []),
     ...(seeAll || canCredit ? [{ id: 'cartera', label: 'Cartera y crédito' }] : []),
+    ...(canChannels ? [{ id: 'canales', label: 'Canales' }] : []),
   ]
   const { vista } = await searchParams
   const tab = tabs.find((t) => t.id === vista)?.id ?? 'pedidos'
@@ -70,7 +73,7 @@ export default async function PedidosPage({ searchParams }: { searchParams: Prom
       take: 300,
       select: {
         id: true, number: true, date: true, status: true, total: true, paidAmount: true, paymentStatus: true,
-        isHistorical: true, channel: true, warehouseId: true, customer: { select: { code: true, name: true, thirdParty: { select: { id: true } } } },
+        isHistorical: true, channel: true, channelId: true, warehouseId: true, customer: { select: { code: true, name: true, thirdParty: { select: { id: true } } } },
         salesInvoices: { where: { kind: 'FACTURA', status: { notIn: ['ANULADA', 'RECHAZADA'] } }, select: { fullNumber: true, status: true }, take: 1 },
         quotation: { select: { number: true } }, _count: { select: { items: true } },
       },
@@ -140,7 +143,9 @@ export default async function PedidosPage({ searchParams }: { searchParams: Prom
           </Link>
         ))}
       </nav>
-      {tab === 'cartera' ? (
+      {tab === 'canales' ? (
+        <CanalesTab canOperate={canChannels} canConfigure={hasPermission(user.role, 'channels.manage')} />
+      ) : tab === 'cartera' ? (
         <CarteraTab canManage={canCredit} />
       ) : tab === 'facturas' ? (
         <FacturasTab canIssue={canInvoice} />
@@ -164,7 +169,7 @@ export default async function PedidosPage({ searchParams }: { searchParams: Prom
             return {
               key: o.id,
               cells: [
-                <div key="n"><span className="font-mono text-xs font-semibold">{o.number}</span><p className="text-xs text-muted-foreground">{o._count.items} línea(s){o.quotation ? ` · Cot. ${o.quotation.number}` : o.isHistorical ? ' · histórico' : ''}</p></div>,
+                <div key="n"><span className="font-mono text-xs font-semibold">{o.number}</span><p className="text-xs text-muted-foreground">{o._count.items} línea(s){o.quotation ? ` · Cot. ${o.quotation.number}` : o.isHistorical ? ' · histórico' : ''}{o.channelId && o.channel ? ` · ${o.channel}` : ''}</p></div>,
                 <span key="d" className="whitespace-nowrap text-xs">{formatDate(o.date)}</span>,
                 <span key="c" className="text-xs">{o.customer ? `${o.customer.code} · ${o.customer.name}` : 'Mostrador'}</span>,
                 <Pill key="s" tone={st.tone}>{st.label}</Pill>,

@@ -149,7 +149,7 @@ export async function reserveOrderItems(
     const p = await reserveStock(tx, it.productId, it.quantity, wh.id)
     await tx.stockReservation.create({ data: { productId: it.productId, orderId: order.id, orderItemId: it.id, warehouseId: wh.id, quantity: it.quantity, status: 'ACTIVA' } })
     await tx.inventoryMovement.create({
-      data: { productId: it.productId, type: 'RESERVA', quantity: it.quantity, onHandAfter: p.stockOnHand, reservedAfter: p.stockReserved, warehouseId: wh.id, warehouseOnHandAfter: p.warehouse.onHand, reason: `Reserva por pedido ${order.number} en ${wh.name}`, orderId: order.id, userId: actor.id, sourceFile: 'crm' },
+      data: { productId: it.productId, type: 'RESERVA', quantity: it.quantity, onHandAfter: p.stockOnHand, reservedAfter: p.stockReserved, warehouseId: wh.id, warehouseOnHandAfter: p.warehouse.onHand, reason: `Reserva por pedido ${order.number} en ${wh.name}`, orderId: order.id, userId: actor.id || null, sourceFile: 'crm' },
     })
   }
   return wh
@@ -215,7 +215,7 @@ export async function dispatchOrder(tx: Tx, orderId: string, actor: Actor, wareh
       data: {
         productId: it.productId, type: 'SALIDA', quantity: it.quantity, onHandAfter: p.stockOnHand, reservedAfter: p.stockReserved,
         warehouseId: wh.id, warehouseOnHandAfter: rows.get(wh.id)!.onHand, unitCost: p.cost, avgCostAfter: p.cost,
-        reason: `Despacho de pedido ${o.number} desde ${wh.name}`, orderId: o.id, userId: actor.id, sourceFile: 'crm',
+        reason: `Despacho de pedido ${o.number} desde ${wh.name}`, orderId: o.id, userId: actor.id || null, sourceFile: 'crm',
       },
     })
     await tx.orderItem.update({ where: { id: it.id }, data: { quantityDelivered: it.quantity, ...(p.cost != null ? { unitCost: p.cost } : {}) } })
@@ -246,7 +246,7 @@ export async function cancelOrder(tx: Tx, orderId: string, reason: string, actor
     const wid = r.warehouseId ?? main
     const { product: p, rows } = await applyStock(tx, r.productId, [{ warehouseId: wid, reserved: -r.quantity }])
     await tx.inventoryMovement.create({
-      data: { productId: r.productId, type: 'LIBERACION', quantity: r.quantity, onHandAfter: p.stockOnHand, reservedAfter: p.stockReserved, warehouseId: wid, warehouseOnHandAfter: rows.get(wid)!.onHand, reason: `Liberación por cancelación de pedido ${o.number}`, orderId: o.id, userId: actor.id, sourceFile: 'crm' },
+      data: { productId: r.productId, type: 'LIBERACION', quantity: r.quantity, onHandAfter: p.stockOnHand, reservedAfter: p.stockReserved, warehouseId: wid, warehouseOnHandAfter: rows.get(wid)!.onHand, reason: `Liberación por cancelación de pedido ${o.number}`, orderId: o.id, userId: actor.id || null, sourceFile: 'crm' },
     })
   }
   await tx.stockReservation.updateMany({ where: { orderId: o.id, status: 'ACTIVA' }, data: { status: 'LIBERADA', releasedAt: new Date() } })
@@ -281,7 +281,7 @@ export async function receivePurchaseOrder(tx: Tx, purchaseOrderId: string, acto
       data: {
         productId: it.productId, type: 'ENTRADA', quantity: pending, onHandAfter: p.stockOnHand, reservedAfter: p.stockReserved,
         warehouseId: wh.id, warehouseOnHandAfter: rows.get(wh.id)!.onHand, unitCost: it.unitCost, avgCostAfter: avg,
-        reason: `Recepción de orden de compra ${po.number} en ${wh.name}`, documentRef: po.number, purchaseOrderId: po.id, userId: actor.id, sourceFile: 'crm',
+        reason: `Recepción de orden de compra ${po.number} en ${wh.name}`, documentRef: po.number, purchaseOrderId: po.id, userId: actor.id || null, sourceFile: 'crm',
       },
     })
     await tx.purchaseOrderItem.update({ where: { id: it.id }, data: { quantityReceived: it.quantity } })

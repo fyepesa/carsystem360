@@ -1,9 +1,10 @@
-import { NextResponse } from 'next/server'
+import { after, NextResponse } from 'next/server'
 import { z } from 'zod'
 import { prisma } from '@/lib/db'
 import { apiGuard, audit } from '@/lib/authz'
 import { badRequest, parseBody, reqText, serverError } from '@/lib/api'
 import { FlowError, cancelOrder } from '@/lib/stock'
+import { syncProductsOfOrder } from '@/lib/canales/servicio'
 
 export const dynamic = 'force-dynamic'
 
@@ -20,6 +21,8 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
 
   try {
     const result = await prisma.$transaction((tx) => cancelOrder(tx, id, d.reason, g.user))
+    // Las unidades liberadas vuelven a publicarse en las tiendas conectadas.
+    after(() => syncProductsOfOrder(result.id).catch(() => undefined))
     await audit(g.user, 'CANCELAR_PEDIDO', 'Order', result.id, { numero: result.number, motivo: d.reason })
     return NextResponse.json({ message: `Pedido ${result.number} cancelado y reservas liberadas.` })
   } catch (e) {

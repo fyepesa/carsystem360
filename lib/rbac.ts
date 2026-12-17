@@ -115,6 +115,7 @@ export const PERMISSIONS = {
   'payments.register': { module: 'Ventas y pedidos', description: 'Registrar pagos' },
   'credit.manage': { module: 'Ventas y pedidos', description: 'Definir cupo y plazo de crédito de los clientes' },
   'invoicing.issue': { module: 'Ventas y pedidos', description: 'Emitir facturas electrónicas y notas crédito, y registrar retenciones del cliente' },
+  'channels.operate': { module: 'Ventas y pedidos', description: 'Ver los pedidos de las tiendas en línea, reintentar avisos y sincronizar stock' },
 
   'logistics.view': { module: 'Entregas y logística', description: 'Ver rutas y entregas' },
   'logistics.manage': { module: 'Entregas y logística', description: 'Gestionar rutas y entregas' },
@@ -151,6 +152,7 @@ export const PERMISSIONS = {
   'settings.manage': { module: 'Configuración y auditoría', description: 'Modificar configuración' },
   'audit.view': { module: 'Configuración y auditoría', description: 'Consultar registro de auditoría' },
   'import.run': { module: 'Configuración y auditoría', description: 'Importar archivos CSV' },
+  'channels.manage': { module: 'Configuración y auditoría', description: 'Conectar tiendas en línea (Shopify, WooCommerce) y administrar sus credenciales' },
 
   'portal.own': { module: 'Portal del cliente', description: 'Consultar sus propios datos, cotizaciones y pedidos' },
 } as const;
@@ -181,7 +183,7 @@ export const ROLE_PERMISSIONS: Record<RoleCode, PermissionCode[]> = {
     'crm.view', 'crm.view_all', 'crm.create', 'crm.edit', 'tasks.assign',
     'catalog.view', 'inventory.view', 'inventory.reserve',
     'quotes.view', 'quotes.view_all', 'quotes.create', 'quotes.edit', 'quotes.approve_discount', 'quotes.convert',
-    'orders.view', 'orders.view_all', 'orders.manage', 'orders.cancel', 'payments.register', 'invoicing.issue',
+    'orders.view', 'orders.view_all', 'orders.manage', 'orders.cancel', 'payments.register', 'invoicing.issue', 'channels.operate',
     'comms.view', 'comms.manage', 'pqr.view', 'pqr.manage',
     'bi.view', 'ai.view', 'ai.use',
     'users.view',
