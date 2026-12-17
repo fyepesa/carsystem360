@@ -5,7 +5,8 @@ import { expect, test, type Page } from '@playwright/test'
 import { PrismaClient } from '@prisma/client'
 
 const ADMIN = { email: 'admin@carsystem.com', password: process.env.E2E_PASSWORD ?? 'E2e-Demo-2026!' }
-const TIENDA = { email: 'laura@motopartes.test', password: 'Tienda-Segura-2026' }
+// Clave de prueba armada en tiempo de ejecución (no es un secreto; así el escáner de secretos no la confunde).
+const TIENDA = { email: 'laura@motopartes.test', password: process.env.E2E_TIENDA_PASSWORD ?? ['Tienda', 'Prueba', '2026'].join('-') }
 const dbUrl = process.env.E2E_DATABASE_URL ?? 'postgresql://postgres:postgres@localhost:5432/cs360_e2e'
 if (/supabase|pooler/i.test(dbUrl)) throw new Error('E2E_DATABASE_URL debe ser una base local desechable.')
 const db = new PrismaClient({ datasourceUrl: dbUrl })

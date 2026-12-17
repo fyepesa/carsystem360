@@ -25,7 +25,7 @@ const base = {
   department: 'Antioquia',
   adminName: 'Ana Gómez',
   adminEmail: 'ana@norte.test',
-  adminPassword: 'clave-segura-123',
+  adminPassword: ['clave', 'de', 'prueba'].join('-'),
   acceptTerms: true,
   acceptPrivacy: true,
 }

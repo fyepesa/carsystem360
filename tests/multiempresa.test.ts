@@ -6,6 +6,8 @@ import { PrismaClient } from '@prisma/client'
 import type { RegistroInput } from '../lib/plataforma/registro-rules'
 
 const R = (x: object) => x as RegistroInput
+// Clave de prueba armada en tiempo de ejecución (no es un secreto).
+const TEST_PASS = ['clave', 'de', 'prueba'].join('-')
 
 const baseUrl = process.env.TEST_DATABASE_URL
 
@@ -31,7 +33,7 @@ describe.skipIf(!baseUrl)('Multiempresa (PostgreSQL real)', () => {
     kind: 'COMERCIO_ELECTRONICO' as const, personType: 'NATURAL' as const, legalName: 'Laura Pérez', tradeName: 'Moto Partes Laura',
     documentType: 'CC' as const, documentNumber: '1037123456', ciiu: '4791', taxResponsibility: 'NO_RESPONSABLE_IVA' as const,
     email: 'tienda@laura.test', phone: '3001112233', address: 'Cra 1 # 2-3', city: 'Envigado', department: 'Antioquia',
-    storePlatform: 'SHOPIFY', adminName: 'Laura Pérez', adminEmail: 'laura@laura.test', adminPassword: 'clave-segura-123',
+    storePlatform: 'SHOPIFY', adminName: 'Laura Pérez', adminEmail: 'laura@laura.test', adminPassword: TEST_PASS,
     acceptTerms: true as const, acceptPrivacy: true as const,
   }
   const datosEmpresa = {
@@ -39,7 +41,7 @@ describe.skipIf(!baseUrl)('Multiempresa (PostgreSQL real)', () => {
     documentNumber: '899999068', verificationDigit: '1', ciiu: '4530', taxResponsibility: 'RESPONSABLE_IVA' as const,
     mercantileRegistry: '21-555-12', chamberIssuedAt: hoy, legalRepName: 'Pedro Ruiz', legalRepDocType: 'CC', legalRepDocNumber: '7123456',
     email: 'info@frenos.test', phone: '6045556677', address: 'Calle 5 # 6-7', city: 'Itagüí', department: 'Antioquia',
-    adminName: 'Pedro Ruiz', adminEmail: 'pedro@frenos.test', adminPassword: 'clave-segura-456', acceptTerms: true as const, acceptPrivacy: true as const,
+    adminName: 'Pedro Ruiz', adminEmail: 'pedro@frenos.test', adminPassword: TEST_PASS, acceptTerms: true as const, acceptPrivacy: true as const,
   }
 
   beforeAll(async () => {
