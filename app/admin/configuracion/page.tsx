@@ -8,6 +8,7 @@ import { SETTING_RULES } from '@/lib/settings'
 import { ActionDialog } from '@/components/admin/action-dialog'
 import { DataTable, LoadError, ModuleHeader, Pill, RoleActions } from '@/components/admin/module-ui'
 import type { PillTone } from '@/components/admin/module-ui'
+import { MonitoreoTab } from '@/components/admin/configuracion/monitoreo-tab'
 import { CanalesConfig } from '@/components/admin/canales/canales-config'
 
 export const dynamic = 'force-dynamic'
@@ -30,7 +31,7 @@ export default async function ConfiguracionPage({ searchParams }: { searchParams
   const canAudit = can(user, 'audit.view')
   const canChannels = can(user, 'channels.manage')
   const { entidad, vista } = await searchParams
-  const tabs = [{ id: 'parametros', label: 'Parámetros y auditoría' }, ...(canChannels ? [{ id: 'canales', label: 'Canales de venta' }] : [])]
+  const tabs = [{ id: 'parametros', label: 'Parámetros y auditoría' }, ...(canAudit ? [{ id: 'monitoreo', label: 'Monitoreo y respaldos' }] : []), ...(canChannels ? [{ id: 'canales', label: 'Canales de venta' }] : [])]
   const tab = tabs.find((t) => t.id === vista)?.id ?? 'parametros'
   const nav = (
     <nav aria-label="Vistas" className="flex flex-wrap gap-2">
@@ -46,6 +47,15 @@ export default async function ConfiguracionPage({ searchParams }: { searchParams
       ))}
     </nav>
   )
+  if (tab === 'monitoreo') {
+    return (
+      <div className="mx-auto max-w-6xl space-y-6 px-4 py-6 sm:px-6 lg:px-8">
+        <ModuleHeader icon="Settings" title="Configuración y Auditoría" description="Errores del servidor con alertas por correo y campana, y respaldos diarios verificados con prueba de restauración." />
+        {nav}
+        <MonitoreoTab canManage={canManage} />
+      </div>
+    )
+  }
   if (tab === 'canales') {
     return (
       <div className="mx-auto max-w-6xl space-y-6 px-4 py-6 sm:px-6 lg:px-8">
@@ -62,7 +72,7 @@ export default async function ConfiguracionPage({ searchParams }: { searchParams
   let entities: string[] = []
   let batches: Awaited<ReturnType<typeof prisma.importBatch.findMany>> = []
   let failed = false
-  try {
+  if (tab === 'parametros') try {
     const [s, l, e, b] = await Promise.all([
       prisma.systemSetting.findMany({ where: { NOT: { key: { startsWith: 'rbac.' } } }, orderBy: { key: 'asc' } }),
       canAudit
@@ -90,7 +100,7 @@ export default async function ConfiguracionPage({ searchParams }: { searchParams
       <ModuleHeader
         icon="Settings"
         title="Configuración y Auditoría"
-        description="Parámetros generales del sistema, bitácora de acciones de los usuarios e historial de importaciones de datos."
+        description="Parámetros generales del sistema, bitácora de acciones de los usuarios, importaciones de datos, monitoreo de errores y respaldos."
         actions={
           canManage ? (
             <ActionDialog label="Nuevo parámetro" title="Nuevo parámetro del sistema" endpoint="/api/configuracion" submitLabel="Crear parámetro"

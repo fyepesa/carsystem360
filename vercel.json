@@ -13,6 +13,12 @@
       "path": "/api/marketing/alertas",
       "requestMethod": "GET"
     },
+    "monitoreo-errores": {
+      "schedule": "5 * * * *",
+      "timezone": "America/Bogota",
+      "path": "/api/monitoreo/revisar",
+      "requestMethod": "GET"
+    },
     "canales-conciliacion": {
       "schedule": "20 6-21 * * *",
       "timezone": "America/Bogota",
