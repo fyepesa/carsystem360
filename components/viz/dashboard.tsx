@@ -454,11 +454,20 @@ export function Dashboard({ manifest, data, dataAsOf, className }: DashboardProp
 export type DashboardPayload = { data: VizData; data_as_of?: string };
 
 /** Consulta una ruta JSON `{ data, data_as_of }` y la refresca cada `refreshMs` (0 = una sola vez). */
-export function useDashboardData(url: string, refreshMs = 60_000) {
-  const [state, setState] = useState<{ data: VizData; dataAsOf?: string; error?: string }>({ data: {} });
+/**
+ * Datos del tablero. `initial` es la primera carga hecha en el servidor (la página la inicia en cuanto llega la
+ * petición, en paralelo con la descarga del JavaScript); con ella no se repite la consulta al montar y solo
+ * quedan las actualizaciones periódicas. Sin `initial`, consulta `url` al montar.
+ */
+export function useDashboardData(url: string, refreshMs = 60_000, initial?: DashboardPayload | null) {
+  const [state, setState] = useState<{ data: VizData; dataAsOf?: string; error?: string }>(() =>
+    initial ? { data: initial.data, dataAsOf: initial.data_as_of } : { data: {} },
+  );
+  const hasInitial = !!initial;
   useEffect(() => {
     let alive = true;
-    const tick = async () => {
+    const tick = async (force = false) => {
+      if (!force && document.visibilityState === 'hidden') return; // pestaña oculta: no gasta consultas
       try {
         const res = await fetch(url, { cache: 'no-store' });
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -468,12 +477,12 @@ export function useDashboardData(url: string, refreshMs = 60_000) {
         if (alive) setState((s) => ({ ...s, error: e instanceof Error ? e.message : String(e) }));
       }
     };
-    tick();
-    const id = refreshMs > 0 ? window.setInterval(tick, refreshMs) : undefined;
+    if (!hasInitial) tick(true);
+    const id = refreshMs > 0 ? window.setInterval(() => tick(), refreshMs) : undefined;
     return () => {
       alive = false;
       if (id !== undefined) window.clearInterval(id);
     };
-  }, [url, refreshMs]);
+  }, [url, refreshMs, hasInitial]);
   return state;
 }

@@ -1,8 +1,11 @@
+import { Suspense } from 'react'
 import type { Metadata } from 'next'
 import Link from 'next/link'
 import { requireStaff } from '@/lib/authz'
 import { hasPermission, can } from '@/lib/rbac'
 import { KpiBoard } from '@/components/admin/kpi-board'
+import { biPayload } from '@/lib/bi-data'
+import { DashboardSkeleton } from '@/components/admin/skeletons'
 import { BiView } from './bi-view'
 
 export const dynamic = 'force-dynamic'
@@ -44,7 +47,15 @@ export default async function BiPage({ searchParams }: { searchParams: Promise<{
           <KpiBoard canGoal={can(user, 'kpi.goals')} />
         </div>
       ) : (
-        <BiView />
+        <Suspense fallback={<DashboardSkeleton />}>
+          {/* Las consultas arrancan en el servidor en paralelo con la descarga de los gráficos. */}
+          <BiView
+            initialData={biPayload().catch((e) => {
+              console.error('Error al calcular inteligencia de negocios', e)
+              return null
+            })}
+          />
+        </Suspense>
       )}
     </div>
   )

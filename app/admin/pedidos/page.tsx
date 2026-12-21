@@ -81,7 +81,8 @@ export default async function PedidosPage({ searchParams }: { searchParams: Prom
   }
   try {
     const [r, prods, custs, whs] = await Promise.all([
-      load(),
+      // La lista de pedidos solo se consulta en su pestaña; las otras pestañas cargan sus propios datos.
+      tab === 'pedidos' ? load() : Promise.resolve([] as Awaited<ReturnType<typeof load>>),
       prisma.product.findMany({ where: { deletedAt: null, active: true }, orderBy: { name: 'asc' }, select: { id: true, sku: true, name: true, price: true, stockOnHand: true, stockReserved: true } }),
       customerOptions(user),
       listWarehouses(),

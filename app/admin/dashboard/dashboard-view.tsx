@@ -1,8 +1,8 @@
 'use client'
 
-import { useMemo } from 'react'
+import { use, useMemo } from 'react'
 import { AlertTriangle, Loader2 } from 'lucide-react'
-import { Dashboard, useDashboardData, type VizManifest } from '@/components/viz/dashboard'
+import { Dashboard, useDashboardData, type DashboardPayload, type VizManifest } from '@/components/viz/dashboard'
 
 type Summary = Record<string, string | number>
 
@@ -140,8 +140,10 @@ function buildManifest(s: Summary): VizManifest {
   }
 }
 
-export function DashboardView({ firstName }: { firstName: string }) {
-  const { data, dataAsOf, error } = useDashboardData('/api/dashboard', 5 * 60_000)
+export function DashboardView({ firstName, initialData }: { firstName: string; initialData: Promise<DashboardPayload | null> }) {
+  // Primera carga: la promesa la inicia la página en el servidor; `use` espera dentro del Suspense de la página.
+  const initial = use(initialData)
+  const { data, dataAsOf, error } = useDashboardData('/api/dashboard', 5 * 60_000, initial)
   const summary = (data?.summary?.[0] ?? null) as Summary | null
   const manifest = useMemo(() => (summary ? buildManifest(summary) : null), [summary])
   const ready = !!manifest && Object.keys(data ?? {}).length > 0
