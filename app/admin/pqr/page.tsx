@@ -31,7 +31,8 @@ export default async function PqrPage({ searchParams }: { searchParams: Promise<
   const { vista } = await searchParams
   const tab = vista === 'habeas' ? 'habeas' : 'pqr'
   // Solicitudes de titulares abiertas: se muestran en la pestaña aunque se esté en la otra vista.
-  const habeasAbiertas = await prisma.habeasRequest.count({ where: { status: { in: ABIERTAS } } }).catch(() => null)
+  // Se lanza ya y se espera después, en paralelo con la lista.
+  const habeasAbiertasP = prisma.habeasRequest.count({ where: { status: { in: ABIERTAS } } }).catch(() => null)
   const canManage = can(user, 'pqr.manage')
   const scoped = isAdvisorScoped(user)
   const code = user.employeeCode ?? '__sin_codigo__'
@@ -77,6 +78,7 @@ export default async function PqrPage({ searchParams }: { searchParams: Promise<
   const now = Date.now()
   const open = rows.filter((r) => r.status === 'ABIERTA').length
 
+  const habeasAbiertas = await habeasAbiertasP
   return (
     <div className="mx-auto max-w-6xl space-y-6 px-4 py-6 sm:px-6 lg:px-8">
       <ModuleHeader

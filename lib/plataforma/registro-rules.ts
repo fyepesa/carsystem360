@@ -164,7 +164,9 @@ export const registroSchema = z
     const needsChamber = !(d.kind === 'COMERCIO_ELECTRONICO' && d.personType === 'NATURAL')
     if (needsChamber) {
       if (!d.mercantileRegistry) issue('mercantileRegistry', 'El número de matrícula mercantil es obligatorio.')
-      const issued = d.chamberIssuedAt ? new Date(`${d.chamberIssuedAt}T12:00:00-05:00`) : null
+      // Inicio del día en Colombia: un certificado expedido «hoy» nunca cuenta como fecha futura (antes, con las
+      // 12:00, se rechazaba durante la mañana).
+      const issued = d.chamberIssuedAt ? new Date(`${d.chamberIssuedAt}T00:00:00-05:00`) : null
       if (!issued || Number.isNaN(issued.getTime())) issue('chamberIssuedAt', 'Indique la fecha de expedición del certificado de Cámara de Comercio.')
       else if (chamberAgeDays(issued) > 30) issue('chamberIssuedAt', 'El certificado de Cámara de Comercio debe tener máximo 30 días de expedido.')
       else if (chamberAgeDays(issued) < 0) issue('chamberIssuedAt', 'La fecha de expedición no puede ser futura.')

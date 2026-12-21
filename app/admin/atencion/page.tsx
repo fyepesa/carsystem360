@@ -26,7 +26,8 @@ export default async function AtencionPage({ searchParams }: { searchParams: Pro
   const { vista } = await searchParams
   const tab: TabId = vista === 'bandeja' ? 'bandeja' : 'interacciones'
   // Número de solicitudes pendientes en la bandeja, visible en la pestaña aunque se esté en la otra vista.
-  const pendientes = await prisma.interaction.count({ where: inboxWhere(user) }).catch(() => null)
+  // Se lanza ya y se espera después, en paralelo con la lista.
+  const pendientesP = prisma.interaction.count({ where: inboxWhere(user) }).catch(() => null)
   const scoped = isAdvisorScoped(user)
   const code = user.employeeCode ?? '__sin_codigo__'
   const where: Prisma.InteractionWhereInput = scoped ? { OR: [{ advisorCode: code }, { advisorCode: null, status: 'ABIERTA' }] } : {}
@@ -57,6 +58,7 @@ export default async function AtencionPage({ searchParams }: { searchParams: Pro
     failed = true
   }
 
+  const pendientes = await pendientesP
   return (
     <div className="mx-auto max-w-6xl space-y-6 px-4 py-6 sm:px-6 lg:px-8">
       <ModuleHeader

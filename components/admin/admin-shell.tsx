@@ -8,6 +8,7 @@ import { Sheet, SheetContent, SheetDescription, SheetTitle } from '@/components/
 import { BrandLogo } from '@/components/brand-logo'
 import { cn } from '@/lib/utils'
 import { AdminHeader } from './admin-header'
+import { NavProgress } from './nav-progress'
 import { navIcon, type ShellNavItem, type ShellNotification, type ShellUser } from './nav-icons'
 
 const STORAGE_KEY = 'cs360.sidebar.collapsed'
@@ -155,6 +156,7 @@ export function AdminShell({
           unread={unread}
           onOpenMobile={() => setMobileOpen(true)}
         />
+        <NavProgress />
         <main className="flex-1">{children}</main>
         <footer className="px-4 py-5 text-center text-xs text-muted-foreground sm:px-6 lg:px-8">
           Carsystem Repuestos S.A.S. © 2026 · CARSYSTEM 360°

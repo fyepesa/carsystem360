@@ -9,12 +9,29 @@ import { postInventoryAdjustment } from '@/lib/contabilidad/inventario'
 type Actor = { id?: string | null; name: string }
 
 export async function syncPending(actor: Actor = { name: 'Sistema' }) {
-  await ensureSetup(prisma)
-  const cfg = await getConfig()
+  // Esta función corre cada vez que se abre Contabilidad: las lecturas independientes van en paralelo para no
+  // sumar la latencia de cada consulta antes de mostrar la página.
+  const [, cfg] = await Promise.all([ensureSetup(prisma), getConfig()])
   const start = new Date(`${cfg.fechaInicio}T00:00:00-05:00`)
   const result = { documentos: 0, pagos: 0, ajustes: 0, errores: [] as string[] }
 
-  const docs = await prisma.salesInvoice.findMany({ where: { status: { in: ['ACEPTADA', 'ANULADA'] }, journalEntryId: null }, select: { id: true, fullNumber: true }, orderBy: { issueDate: 'asc' }, take: 200 })
+  const [docs, posted, pays, adjPosted, adjustments] = await Promise.all([
+    prisma.salesInvoice.findMany({ where: { status: { in: ['ACEPTADA', 'ANULADA'] }, journalEntryId: null }, select: { id: true, fullNumber: true }, orderBy: { issueDate: 'asc' }, take: 200 }),
+    prisma.journalEntry.findMany({ where: { sourceType: 'PAGO', date: { gte: start } }, select: { sourceId: true } }),
+    prisma.payment.findMany({
+      where: { paidAt: { gte: start }, method: { notIn: NON_CASH_METHODS }, order: { isHistorical: false } },
+      select: { id: true, order: { select: { number: true } } },
+      orderBy: { paidAt: 'asc' },
+      take: 1000,
+    }),
+    prisma.journalEntry.findMany({ where: { sourceType: 'AJUSTE_INVENTARIO', date: { gte: start } }, select: { sourceId: true } }),
+    prisma.inventoryMovement.findMany({
+      where: { type: { in: ['AJUSTE_POSITIVO', 'AJUSTE_NEGATIVO'] }, createdAt: { gte: start }, unitCost: { not: null } },
+      select: { id: true, product: { select: { sku: true } } },
+      orderBy: { createdAt: 'asc' },
+      take: 1000,
+    }),
+  ])
   for (const d of docs) {
     try {
       await prisma.$transaction((tx) => postSalesDocument(tx, d.id, cfg, { id: actor.id ?? '', name: actor.name }))
@@ -25,14 +42,7 @@ export async function syncPending(actor: Actor = { name: 'Sistema' }) {
     }
   }
 
-  const posted = await prisma.journalEntry.findMany({ where: { sourceType: 'PAGO', date: { gte: start } }, select: { sourceId: true } })
   const done = new Set(posted.map((p) => p.sourceId))
-  const pays = await prisma.payment.findMany({
-    where: { paidAt: { gte: start }, method: { notIn: NON_CASH_METHODS }, order: { isHistorical: false } },
-    select: { id: true, order: { select: { number: true } } },
-    orderBy: { paidAt: 'asc' },
-    take: 1000,
-  })
   for (const p of pays) {
     if (done.has(p.id)) continue
     try {
@@ -44,13 +54,7 @@ export async function syncPending(actor: Actor = { name: 'Sistema' }) {
     }
   }
   // Ajustes de inventario autorizados (conteos): sobrante o faltante valorizado al costo promedio.
-  const adjDone = new Set((await prisma.journalEntry.findMany({ where: { sourceType: 'AJUSTE_INVENTARIO', date: { gte: start } }, select: { sourceId: true } })).map((e) => e.sourceId))
-  const adjustments = await prisma.inventoryMovement.findMany({
-    where: { type: { in: ['AJUSTE_POSITIVO', 'AJUSTE_NEGATIVO'] }, createdAt: { gte: start }, unitCost: { not: null } },
-    select: { id: true, product: { select: { sku: true } } },
-    orderBy: { createdAt: 'asc' },
-    take: 1000,
-  })
+  const adjDone = new Set(adjPosted.map((e) => e.sourceId))
   for (const m of adjustments) {
     if (adjDone.has(m.id)) continue
     try {

@@ -36,8 +36,35 @@ const g = globalThis as unknown as {
   __cs360Companies?: Map<string, { t: Tenant | null; at: number }>
 }
 
+// Conexiones simultáneas por cliente de Prisma. En Vercel la URL del pooler trae connection_limit=1, que obliga a
+// cada página a ejecutar sus consultas en fila aunque el código las lance en paralelo (Promise.all): con
+// 10-20 consultas por página, la latencia se suma. Con 5, una instancia atiende las consultas de una página a la
+// vez y varias peticiones concurrentes sin hacer cola. El pooler de transacciones de Supabase multiplexa estas
+// conexiones; DB_POOL_SIZE permite ajustarlo (1 vuelve al comportamiento anterior).
+const POOL_SIZE = (() => {
+  const n = Number(process.env.DB_POOL_SIZE ?? 5)
+  return Number.isInteger(n) && n >= 1 && n <= 20 ? n : 5
+})()
+
+/** URL con el tamaño de pool de la aplicación (respeta un connection_limit mayor ya presente en la URL). */
+export function withPoolSize(url: string, size = POOL_SIZE): string {
+  try {
+    const u = new URL(url)
+    const current = Number(u.searchParams.get('connection_limit') ?? 0)
+    if (process.env.DB_POOL_SIZE || !current || current < size) u.searchParams.set('connection_limit', String(size))
+    return u.toString()
+  } catch {
+    return url
+  }
+}
+
+function baseClient(): PrismaClient {
+  const url = process.env.DATABASE_URL
+  return url ? new PrismaClient({ datasourceUrl: withPoolSize(url) }) : new PrismaClient()
+}
+
 /** Cliente sin despachador: esquema `public` (empresa principal y tablas de la plataforma). */
-export const basePrisma: PrismaClient = g.__cs360Base ?? new PrismaClient()
+export const basePrisma: PrismaClient = g.__cs360Base ?? baseClient()
 g.__cs360Base = basePrisma
 
 const clients: Map<string, PrismaClient> = g.__cs360Clients ?? new Map()
@@ -63,7 +90,7 @@ export function clientForSchema(schema: string): PrismaClient {
   if (!c) {
     const url = process.env.DATABASE_URL
     if (!url) throw new Error('Falta DATABASE_URL.')
-    c = new PrismaClient({ datasourceUrl: withSchemaParam(url, schema) })
+    c = new PrismaClient({ datasourceUrl: withPoolSize(withSchemaParam(url, schema)) })
     clients.set(schema, c)
   }
   return c
