@@ -56,10 +56,15 @@ export function normalizeStoreUrl(raw: string): string | null {
     return null
   }
   if (u.protocol !== 'https:' || !u.hostname.includes('.') || u.username || u.password) return null
-  if (/^(localhost|127\.|10\.|192\.168\.|169\.254\.)/.test(u.hostname)) return null
+  // Una tienda siempre tiene dominio: ni direcciones IP ni nombres de redes internas (lib/canales/red.ts revisa además el DNS).
+  const host = u.hostname.replace(/\.$/, '')
+  if (/^[\d.]+$/.test(host) || host.includes(':') || !host.includes('.') || /(^|\.)(localhost|local|internal|lan|home\.arpa)$/i.test(host)) return null
   const path = u.pathname.replace(/\/+$/, '')
   return `https://${u.host.toLowerCase()}${path}`
 }
+
+/** Dirección de administración de Shopify (https://<tienda>.myshopify.com). */
+export const isShopifyAdminUrl = (url: string) => /^[a-z0-9][a-z0-9-]*\.myshopify\.com$/.test(new URL(url).hostname)
 
 // ───────────── Pedido en formato común ─────────────
 

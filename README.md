@@ -202,7 +202,7 @@ Límites actuales: el costo del envío queda como nota y no se suma al total, y 
 
 ### Varias empresas
 
-Cada empresa aprobada tiene su propio **esquema de PostgreSQL**, por lo que sus datos quedan separados de los demás.
+Cada empresa aprobada tiene su propio **esquema de PostgreSQL**, por lo que sus datos quedan separados de los demás. Las credenciales de DIAN, Siigo, Alegra y Power BI definidas en el servidor pertenecen solo a la empresa principal.
 
 1. La empresa se registra en `/registro-empresa`. Una empresa carga RUT, Cámara de Comercio (máximo 30 días) y cédula; una tienda en línea de persona natural, solo el RUT.
 2. La solicitud queda en revisión y nadie puede ingresar todavía.
@@ -232,7 +232,7 @@ Se ejecutan en Vercel, en hora de Colombia, y exigen `CRON_SECRET`.
 ## Seguridad y privacidad
 
 - **Permisos en el servidor**: cada ruta interna valida sesión y permiso. El administrador ajusta los permisos por rol en **Usuarios y Roles**; los roles Administrador y Cliente son fijos.
-- **Límites de intentos** en el ingreso, el registro, las solicitudes públicas y la IA.
+- **Límites de intentos** en el ingreso (por cuenta y por IP), el registro, las solicitudes públicas y la IA.
 - **Cabeceras HTTP**: CSP, HSTS, X-Frame-Options y otras en `next.config.js`.
 - **Secretos**: gitleaks revisa todo el historial en cada push. Las credenciales de las tiendas se guardan cifradas con AES-256-GCM.
 - **Auditoría** con usuario, acción y fecha de cada cambio relevante.
@@ -330,6 +330,7 @@ Hay un usuario de prueba por rol, con el correo `<rol>@carsystem.com`. En la cop
 
 | Fecha | Cambio | PR |
 |---|---|---|
+| 2026-12-21 | Refuerzo de seguridad: permisos, separación entre empresas, tiendas conectadas e ingreso | [#24](https://github.com/fyepesa/carsystem360/pull/24) |
 | 2026-12-21 | Carga más rápida: 61 % menos tiempo en 18 páginas, medido en un entorno local que simula la latencia de producción | [#23](https://github.com/fyepesa/carsystem360/pull/23) |
 | 2026-12-17 | Monitoreo de errores con alertas y flujo de respaldo diario con simulacro de restauración | [#19](https://github.com/fyepesa/carsystem360/pull/19) |
 | 2026-12-17 | Multiempresa: registro con documentos, aprobación y datos separados por empresa | [#22](https://github.com/fyepesa/carsystem360/pull/22) |

@@ -11,7 +11,7 @@ import {
 } from '../lib/plataforma/registro-rules'
 import { DEFAULT_MODULES, MODULE_KEYS, moduleOfPermission, navForRole, permissionsFor, sanitizeModules } from '../lib/rbac'
 
-// «Hoy» en Colombia: con la fecha UTC la prueba fallaba entre las 7 p. m. y la medianoche.
+// Fecha de hoy en Colombia: con la fecha UTC esta prueba fallaba entre las 7 p. m. y la medianoche.
 const hoy = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Bogota' })
 const base = {
   legalName: 'Repuestos del Norte S.A.S.',

@@ -7,6 +7,7 @@ import { AccountingError, postEntry, toNumber } from '@/lib/contabilidad/asiento
 import { DIAN_DOC_CODE, thirdPartyForCustomer, type ThirdPartyInput } from '@/lib/contabilidad/terceros'
 import { periodOf, resolutionStatus, round2, type EntryLineInput } from '@/lib/contabilidad/reglas'
 import { currentProvider, type EInvoiceDocument, type EInvoiceParty } from '@/lib/integraciones/factura-electronica'
+import { integrationEnv } from '@/lib/plataforma/tenancy'
 import { adjustStock, registerPayment, toMoney } from '@/lib/stock'
 
 type Tx = Prisma.TransactionClient
@@ -126,7 +127,7 @@ export async function issueInvoiceFromOrder(orderId: string, opts: InvoiceOption
         kind: 'FACTURA', prefix: resolution.prefix, number, fullNumber: `${resolution.prefix}${number}`, resolutionId: resolution.id, orderId: o.id, thirdPartyId,
         issueDate: now, dueDate: due, paymentForm: opts.paymentForm, paymentMeans: opts.paymentMeans ?? null,
         subtotal: round2(subtotal), discount: round2(discount), taxBase: base, vat, total: round2(base + vat), status: 'PENDIENTE', environment: resolution.environment,
-        provider: currentProvider().id, createdById: actor.id, userName: actor.name, lines: { create: lines },
+        provider: currentProvider(await integrationEnv()).id, createdById: actor.id, userName: actor.name, lines: { create: lines },
       },
       select: { id: true, fullNumber: true },
     })
@@ -143,7 +144,7 @@ export async function transmit(invoiceId: string, actor: Actor) {
   if (!inv) throw new AccountingError('El documento no existe.', 404)
   if (['ACEPTADA', 'ANULADA'].includes(inv.status)) throw new AccountingError(`El documento ${inv.fullNumber} ya está ${inv.status.toLowerCase()}.`)
   const doc = await prisma.$transaction((tx) => buildDocument(tx, invoiceId))
-  const provider = currentProvider()
+  const provider = currentProvider(await integrationEnv())
   const r = await provider.emit(doc)
   await prisma.integrationEvent.create({ data: { provider: `factura-electronica:${provider.id}`, eventType: doc.kind, status: r.status, reference: doc.number, payload: { message: r.message, cufe: r.cufe ?? null } } }).catch(() => undefined)
   return prisma.$transaction(async (tx) => {
@@ -305,7 +306,7 @@ export async function issueCreditNote(invoiceId: string, input: CreditNoteInput,
       data: {
         kind: 'NOTA_CREDITO', prefix: 'NC', number, fullNumber: `NC${number}`, orderId: inv.orderId, thirdPartyId: inv.thirdPartyId, referenceId: inv.id,
         noteConcept: input.concept, noteReason: input.reason.slice(0, 300), issueDate: now, paymentForm: inv.paymentForm, subtotal: base, discount: 0, taxBase: base, vat, total: round2(base + vat),
-        status: 'PENDIENTE', environment: inv.environment, provider: currentProvider().id, createdById: actor.id, userName: actor.name, lines: { create: lines },
+        status: 'PENDIENTE', environment: inv.environment, provider: currentProvider(await integrationEnv()).id, createdById: actor.id, userName: actor.name, lines: { create: lines },
       },
       select: { id: true },
     })

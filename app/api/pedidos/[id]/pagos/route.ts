@@ -4,6 +4,7 @@ import { prisma } from '@/lib/db'
 import { apiGuard, audit } from '@/lib/authz'
 import { badRequest, optText, parseBody, serverError } from '@/lib/api'
 import { PAYMENT_METHODS } from '@/lib/catalogs'
+import { orderInScope } from '@/lib/scope'
 import { FlowError, registerPayment, toMoney } from '@/lib/stock'
 
 export const dynamic = 'force-dynamic'
@@ -24,6 +25,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   const d = body.data
 
   try {
+    if (!(await orderInScope(g.user, id))) return badRequest('El pedido no existe o no está a su cargo.', 404)
     const amount = toMoney(d.amount)
     if (amount.lte(0)) return badRequest('El monto debe ser mayor que cero.')
     const r = await prisma.$transaction((tx) => registerPayment(tx, id, { amount, method: d.method, reference: d.reference }, g.user))

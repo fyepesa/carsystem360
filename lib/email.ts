@@ -6,6 +6,7 @@ import { prisma } from '@/lib/db'
 import { getSetting } from '@/lib/settings'
 import { notifyMake, type NotifyStatus } from '@/lib/notify'
 import { parseRecipients } from '@/lib/email-templates'
+import { integrationEnv } from '@/lib/plataforma/tenancy'
 
 export type Proveedor = 'resend' | 'make'
 
@@ -137,7 +138,7 @@ export type Equipo = 'asesores' | 'marketing'
 /** Correos del equipo (parámetro correo.asesores / correo.marketing; si falta, EMAIL_INTERNO). */
 export async function internalRecipients(equipo: Equipo): Promise<string[]> {
   const v = await getSetting(`correo.${equipo}`, '')
-  return parseRecipients(v || process.env.EMAIL_INTERNO || '')
+  return parseRecipients(v || (await integrationEnv()).EMAIL_INTERNO || '')
 }
 
 // ───────────── Cupo diario ─────────────

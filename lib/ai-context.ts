@@ -4,7 +4,7 @@ import type { Prisma } from '@prisma/client'
 import type { CurrentUser } from '@/lib/authz'
 import { prisma } from '@/lib/db'
 import { can as canUser, type PermissionCode } from '@/lib/rbac'
-import { isAdvisorScoped } from '@/lib/scope'
+import { isAdvisorScoped, orderScope, requestScope } from '@/lib/scope'
 import { formatCOP, formatDate } from '@/lib/format'
 
 export const OPEN_QUOTE = ['NUEVA', 'EN_REVISION', 'PENDIENTE_INFO', 'COTIZADA', 'ENVIADA', 'EN_SEGUIMIENTO'] as const
@@ -22,10 +22,6 @@ export interface AlertGroup {
 function quoteScope(user: CurrentUser): Prisma.QuotationWhereInput {
   if (canUser(user, 'quotes.view_all') || !isAdvisorScoped(user)) return { deletedAt: null }
   return { deletedAt: null, advisorCode: user.employeeCode ?? '__sin_codigo__' }
-}
-function orderScope(user: CurrentUser): Prisma.OrderWhereInput {
-  if (canUser(user, 'orders.view_all') || !isAdvisorScoped(user)) return {}
-  return { OR: [{ createdById: user.id }, { quotation: { advisorCode: user.employeeCode ?? '__sin_codigo__' } }] }
 }
 
 export async function buildAlerts(user: CurrentUser): Promise<AlertGroup[]> {
@@ -55,7 +51,7 @@ export async function buildAlerts(user: CurrentUser): Promise<AlertGroup[]> {
       : Promise.resolve([]),
     can('pqr.view')
       ? prisma.customerRequest.findMany({
-          where: { status: { notIn: CLOSED_PQR }, dueDate: { lt: now } },
+          where: { AND: [requestScope(user), { status: { notIn: CLOSED_PQR }, dueDate: { lt: now } }] },
           select: { id: true, code: true, type: true, dueDate: true, priority: true, customer: { select: { name: true } } },
           orderBy: { dueDate: 'asc' },
           take: 50,

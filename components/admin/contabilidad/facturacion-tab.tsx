@@ -3,6 +3,7 @@ import { formatDate, formatDateTime, formatInt } from '@/lib/format'
 import { getEmpresa } from '@/lib/contabilidad/config'
 import { resolutionStatus } from '@/lib/contabilidad/reglas'
 import { providerStatus } from '@/lib/integraciones/factura-electronica'
+import { integrationEnv } from '@/lib/plataforma/tenancy'
 import { ActionDialog } from '@/components/admin/action-dialog'
 import { DataTable, LoadError, Pill } from '@/components/admin/module-ui'
 import { Note } from '@/components/admin/contabilidad/ui'
@@ -23,7 +24,7 @@ async function renderFacturacionTab({ canManage }: { canManage: boolean }) {
     prisma.integrationEvent.findMany({ where: { provider: { startsWith: 'factura-electronica' } }, orderBy: { createdAt: 'desc' }, take: 15 }),
     prisma.salesInvoice.groupBy({ by: ['status'], _count: { _all: true } }),
   ])
-  const prov = providerStatus()
+  const prov = providerStatus(await integrationEnv())
   const now = new Date()
   return (
     <div className="space-y-6">

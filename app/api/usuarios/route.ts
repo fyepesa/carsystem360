@@ -26,6 +26,8 @@ export async function POST(req: Request) {
   const p = await parseBody(req, schema);
   if (!p.ok) return p.response;
   const d = p.data;
+  // Un rol con «gestionar usuarios» no puede fabricarse un administrador.
+  if (d.roleCode === 'ADMIN' && g.user.role !== 'ADMIN') return badRequest('Solo un Administrador puede crear otro Administrador.', 403);
 
   try {
     if ((await prisma.user.findUnique({ where: { email: d.email }, select: { id: true } })) || (await emailInUse(d.email))) {

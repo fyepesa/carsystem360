@@ -20,6 +20,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
   try {
     const target = await prisma.user.findUnique({ where: { id }, select: { id: true, email: true, roleCode: true, active: true, deletedAt: true } });
     if (!target || target.deletedAt) return badRequest('Usuario no encontrado.', 404);
+    if (target.roleCode === 'ADMIN' && g.user.role !== 'ADMIN') return badRequest('Solo un Administrador puede activar o desactivar a otro Administrador.', 403);
     if (!active && target.id === g.user.id) return badRequest('No puede desactivar su propio usuario.');
     if (!active && target.roleCode === 'ADMIN') {
       const admins = await prisma.user.count({ where: { roleCode: 'ADMIN', active: true, deletedAt: null } });
