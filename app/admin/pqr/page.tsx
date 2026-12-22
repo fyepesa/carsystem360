@@ -6,7 +6,7 @@ import { prisma } from '@/lib/db'
 import { hasPermission, can } from '@/lib/rbac'
 import { formatDate } from '@/lib/format'
 import { PQR_CHANNELS, PQR_TYPES, PRIORITIES, opts } from '@/lib/catalogs'
-import { customerOptions, isAdvisorScoped } from '@/lib/scope'
+import { customerOptions, isAdvisorScoped, requestScope } from '@/lib/scope'
 import { ActionDialog, type ActionField } from '@/components/admin/action-dialog'
 import { DataTable, LoadError, ModuleHeader, Pill, RoleActions, type PillTone } from '@/components/admin/module-ui'
 import { HabeasTab } from '@/components/admin/pqr/habeas-tab'
@@ -36,7 +36,7 @@ export default async function PqrPage({ searchParams }: { searchParams: Promise<
   const canManage = can(user, 'pqr.manage')
   const scoped = isAdvisorScoped(user)
   const code = user.employeeCode ?? '__sin_codigo__'
-  const where: Prisma.CustomerRequestWhereInput = scoped ? { OR: [{ responsibleCode: code }, { responsibleCode: null }] } : {}
+  const where: Prisma.CustomerRequestWhereInput = requestScope(user)
 
   let rows: Awaited<ReturnType<typeof load>> = []
   let customers: { value: string; label: string }[] = []

@@ -5,6 +5,7 @@ import { getConfig, getEmpresa } from '@/lib/contabilidad/config'
 import { financialStatements, rangeFromQuery, vatSummary } from '@/lib/contabilidad/informes'
 import { resolutionStatus } from '@/lib/contabilidad/reglas'
 import { providerStatus } from '@/lib/integraciones/factura-electronica'
+import { integrationEnv } from '@/lib/plataforma/tenancy'
 import { toNumber } from '@/lib/contabilidad/asientos'
 import { LoadError } from '@/components/admin/module-ui'
 import { Note, Stat } from '@/components/admin/contabilidad/ui'
@@ -26,7 +27,7 @@ async function renderResumenTab() {
     prisma.purchaseInvoice.aggregate({ where: { status: { in: ['PENDIENTE', 'PARCIAL'] } }, _sum: { total: true, paidAmount: true } }),
     getConfig().then((c) => vatSummary(from, to, c.cuentas.ivaGenerado, c.cuentas.ivaDescontable)),
   ])
-  const prov = providerStatus()
+  const prov = providerStatus(await integrationEnv())
   const now = new Date()
   const usable = resolutions.map((r) => ({ r, s: resolutionStatus(r, now) })).filter((x) => x.s.usable)
   const cxp = toNumber(payables._sum.total) - toNumber(payables._sum.paidAmount)

@@ -17,7 +17,7 @@ import { launchOffer, processReminders, segmentDiscounts } from '@/lib/marketing
 import { autoDiscount, offerActive } from '@/lib/marketing-rules'
 import { withConsent } from '@/lib/email-marketing-rules'
 import { recordConsent, requestMeta } from '@/lib/privacidad'
-import { MAX_CANTIDAD, MAX_LINEAS, detailHtml, detailText, linesSummary, mergeLines, splitByStock, type QuotedLine } from '@/lib/request-rules'
+import { MAX_CANTIDAD, MAX_LINEAS, detailHtml, detailText, linesSummary, matchPublicCustomer, mergeLines, splitByStock, type QuotedLine } from '@/lib/request-rules'
 
 export const dynamic = 'force-dynamic'
 
@@ -112,12 +112,15 @@ export async function POST(req: Request) {
 
     const result = await withCodeRetry(() =>
       prisma.$transaction(async (tx) => {
-        // Cliente: se reutiliza por correo o teléfono; si no existe se crea con la autorización registrada.
+        // Cliente: se reutiliza por correo, o por teléfono solo si esa ficha no tiene correo. El formulario es público:
+        // con el teléfono de otra persona no se puede cambiar su correo ni recibir sus cotizaciones y recordatorios.
         const phoneDigits = d.telefono.replace(/\D/g, '')
-        let customer = await tx.customer.findFirst({
+        const candidates = await tx.customer.findMany({
           where: { deletedAt: null, OR: [{ email: d.correo }, { phone: d.telefono }, { phone: phoneDigits }] },
-          select: { id: true, code: true, name: true, type: true, commPreferences: true },
+          orderBy: { registeredAt: 'asc' },
+          select: { id: true, code: true, name: true, type: true, email: true, commPreferences: true },
         })
+        let customer = matchPublicCustomer(candidates, d.correo)
         if (customer) {
           await tx.customer.update({ where: { id: customer.id }, data: { dataConsent: 'Sí', commPreferences: prefsFor(customer.commPreferences), preferredChannel: d.canal, email: d.correo } })
         } else {
@@ -127,7 +130,7 @@ export async function POST(req: Request) {
               email: d.correo, phone: d.telefono, preferredChannel: d.canal, acquisitionChannel: campaign ? `Campaña ${campaign.code}` : 'Formulario web',
               dataConsent: 'Sí', commPreferences: prefsFor(null), registeredAt: receivedAt, sourceFile: 'publico',
             },
-            select: { id: true, code: true, name: true, type: true, commPreferences: true },
+            select: { id: true, code: true, name: true, type: true, email: true, commPreferences: true },
           })
         }
 
@@ -289,11 +292,11 @@ export async function POST(req: Request) {
     const ofertaTexto = activeOffer ? `${activeOffer.nombre} (${activeOffer.codigo})` : null
     const pendientesAsesor = advisor ? { solicitud: advisor.code, detalle: split.asesor.map((l) => `${l.cantidad} × ${l.sku}`).join(', ') } : null
     const correo = await deliverEmail('cotizacion.automatica', q.number, cotizacionEmail({
-      cotizacion: q.number, para: d.correo, cliente: customer.name, canal: d.canal, lineas,
+      cotizacion: q.number, para: d.correo, cliente: d.nombre, canal: d.canal, lineas,
       subtotal: Number(q.subtotal), descuento: Number(q.discount), iva: Number(q.tax), total: Number(q.total),
       vigenteHasta, oferta: ofertaTexto, pendientesAsesor, enlace: `${await publicBase()}/catalogo`,
     }), {
-      cotizacion: q.number, para: d.correo, cliente: customer.name, canal: d.canal,
+      cotizacion: q.number, para: d.correo, cliente: d.nombre, canal: d.canal,
       // Campos de un producto (compatibles con el correo actual). Con varios productos: sku y producto listan todos,
       // cantidad suma las unidades y precioUnitario va vacío; use detalleTexto o detalleHtml en el correo.
       sku: lineas.map((l) => l.sku).join(', '), producto: unaLinea ? unaLinea.producto : lineas.map((l) => `${l.producto} (${l.cantidad})`).join(', '),

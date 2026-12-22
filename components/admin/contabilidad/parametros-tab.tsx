@@ -2,6 +2,7 @@ import { prisma } from '@/lib/db'
 import { formatCOP, formatDateTime } from '@/lib/format'
 import { CUENTA_LABELS, CUENTAS_DEFAULT, alegraOptions, getConfig, type CuentaClave } from '@/lib/contabilidad/config'
 import { alegraConnector, siigoConnector } from '@/lib/integraciones/software-contable'
+import { integrationEnv } from '@/lib/plataforma/tenancy'
 import { ActionDialog } from '@/components/admin/action-dialog'
 import { DataTable, LoadError, Pill } from '@/components/admin/module-ui'
 import { Note } from '@/components/admin/contabilidad/ui'
@@ -19,9 +20,10 @@ async function renderParametrosTab({ canManage }: { canManage: boolean }) {
     prisma.integrationEvent.findMany({ where: { provider: { in: ['siigo', 'alegra'] } }, orderBy: { createdAt: 'desc' }, take: 15 }),
   ])
   const keys = Object.keys(CUENTAS_DEFAULT) as CuentaClave[]
+  const cuentas = await integrationEnv()
   const connectors = [
-    { c: siigoConnector(), env: 'SIIGO_USERNAME, SIIGO_ACCESS_KEY, SIIGO_PARTNER_ID y SIIGO_JOURNAL_DOCUMENT_ID (id del tipo de comprobante contable en Siigo)' },
-    { c: alegraConnector(), env: 'ALEGRA_USER y ALEGRA_TOKEN (Configuración › Integración manual con API en Alegra), más el mapeo de cuentas de abajo' },
+    { c: siigoConnector(cuentas), env: 'SIIGO_USERNAME, SIIGO_ACCESS_KEY, SIIGO_PARTNER_ID y SIIGO_JOURNAL_DOCUMENT_ID (id del tipo de comprobante contable en Siigo)' },
+    { c: alegraConnector(cuentas), env: 'ALEGRA_USER y ALEGRA_TOKEN (Configuración › Integración manual con API en Alegra), más el mapeo de cuentas de abajo' },
   ]
   return (
     <div className="space-y-6">

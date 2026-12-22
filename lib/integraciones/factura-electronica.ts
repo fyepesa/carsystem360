@@ -9,6 +9,7 @@
 //     Cada proveedor tiene su propio formato: el adaptador de respuesta está en parseHttpResponse.
 // Las credenciales viven solo en variables de entorno de Vercel, nunca en la base de datos ni en el código.
 import { bogotaStamp, cufe, qrText, round2 } from '@/lib/contabilidad/reglas'
+import type { IntegrationEnv } from '@/lib/plataforma/tenancy'
 
 export interface EInvoiceParty {
   documentType: string
@@ -142,16 +143,16 @@ export function httpProvider(url: string, token: string): EInvoiceProvider {
   }
 }
 
-/** Proveedor activo según las variables de entorno (EINVOICE_PROVIDER=simulado|http). */
-export function currentProvider(): EInvoiceProvider {
-  const mode = (process.env.EINVOICE_PROVIDER ?? 'simulado').toLowerCase()
-  if (mode === 'http' && process.env.EINVOICE_API_URL && process.env.EINVOICE_API_TOKEN) return httpProvider(process.env.EINVOICE_API_URL, process.env.EINVOICE_API_TOKEN)
+/** Proveedor activo según las variables de entorno (EINVOICE_PROVIDER=simulado|http). Use integrationEnv(). */
+export function currentProvider(env: IntegrationEnv): EInvoiceProvider {
+  const mode = (env.EINVOICE_PROVIDER ?? 'simulado').toLowerCase()
+  if (mode === 'http' && env.EINVOICE_API_URL && env.EINVOICE_API_TOKEN) return httpProvider(env.EINVOICE_API_URL, env.EINVOICE_API_TOKEN)
   return simulatedProvider
 }
 
-export function providerStatus() {
-  const mode = (process.env.EINVOICE_PROVIDER ?? 'simulado').toLowerCase()
-  const p = currentProvider()
+export function providerStatus(env: IntegrationEnv) {
+  const mode = (env.EINVOICE_PROVIDER ?? 'simulado').toLowerCase()
+  const p = currentProvider(env)
   return {
     id: p.id, label: p.label, live: p.live,
     misconfigured: mode === 'http' && p.id !== 'http' ? 'EINVOICE_PROVIDER=http pero faltan EINVOICE_API_URL o EINVOICE_API_TOKEN: se usa la simulación.' : null,

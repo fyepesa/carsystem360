@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import NextAuth, { CredentialsSignin } from 'next-auth';
 import Credentials from 'next-auth/providers/credentials';
 import { PrismaAdapter } from '@auth/prisma-adapter';
@@ -26,6 +27,10 @@ class CompanySuspendedError extends CredentialsSignin {
   code = 'empresa_suspendida';
 }
 
+// Con un correo inexistente también se compara una contraseña: así el tiempo de respuesta no revela qué cuentas existen.
+let dummy: Promise<string> | null = null;
+const dummyHash = () => (dummy ??= bcrypt.hash(randomUUID(), 10));
+
 /** Si el correo es de una solicitud de empresa aún sin aprobar, explica el estado en vez de «clave incorrecta». */
 async function companyRequestStatus(email: string, password: string): Promise<void> {
   const req = await basePrisma.company.findFirst({
@@ -33,7 +38,8 @@ async function companyRequestStatus(email: string, password: string): Promise<vo
     orderBy: { createdAt: 'desc' },
     select: { status: true, adminPasswordHash: true },
   });
-  if (!req?.adminPasswordHash || !(await bcrypt.compare(password, req.adminPasswordHash))) return;
+  const ok = await bcrypt.compare(password, req?.adminPasswordHash ?? (await dummyHash()));
+  if (!req?.adminPasswordHash || !ok) return;
   if (req.status === 'RECHAZADA') throw new CompanyRejectedError();
   throw new CompanyPendingError();
 }

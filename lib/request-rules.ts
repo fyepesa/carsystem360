@@ -52,3 +52,12 @@ export function detailHtml(lines: QuotedLine[]): string {
   const rows = lines.map((l) => `<tr><td ${td}>${esc(l.sku)}</td><td ${td}>${esc(l.producto)}</td><td ${td}>${l.cantidad}</td><td ${td}>${cop(l.precioUnitario)}</td><td ${td}>${l.descuentoPct > 0 ? `${l.descuentoPct.toLocaleString('es-CO')} %` : '—'}</td><td ${td}>${cop(l.totalLinea)}</td></tr>`).join('')
   return `<table style="border-collapse:collapse;font-family:Arial,sans-serif;font-size:14px"><thead><tr><th ${th}>Ref.</th><th ${th}>Producto</th><th ${th}>Cant.</th><th ${th}>Precio</th><th ${th}>Desc.</th><th ${th}>Total</th></tr></thead><tbody>${rows}</tbody></table>`
 }
+
+/**
+ * Ficha de cliente que corresponde a una solicitud pública. El correo es lo único que el solicitante puede demostrar
+ * (allí recibe la respuesta); el teléfono solo vincula fichas que aún no tienen correo.
+ */
+export function matchPublicCustomer<T extends { email: string | null }>(candidates: T[], correo: string): T | null {
+  const target = correo.trim().toLowerCase()
+  return candidates.find((c) => c.email?.trim().toLowerCase() === target) ?? candidates.find((c) => !c.email?.trim()) ?? null
+}

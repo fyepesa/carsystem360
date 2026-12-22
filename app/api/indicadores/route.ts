@@ -5,6 +5,7 @@ import { prisma } from '@/lib/db'
 import { serverError } from '@/lib/api'
 import { clientIp, rateLimit } from '@/lib/rate-limit'
 import { getKpis } from '@/lib/kpis'
+import { PRINCIPAL, runAsCompany } from '@/lib/plataforma/tenancy'
 
 export const dynamic = 'force-dynamic'
 
@@ -29,12 +30,15 @@ function tokenOk(req: Request): boolean {
 export async function GET(req: Request) {
   const rl = rateLimit(`kpi:${clientIp(req)}`, 60, 60_000)
   if (!rl.ok) return NextResponse.json({ error: 'Demasiadas consultas. Intente en un minuto.' }, { status: 429 })
-  if (!tokenOk(req)) {
-    const g = await apiGuard('bi.view')
-    if (!g.ok) return g.response
-  }
   const formato = new URL(req.url).searchParams.get('formato')
+  // La clave de Power BI es de la empresa principal: nunca lee otra empresa, aunque la petición llegue por /e/<slug>.
+  if (tokenOk(req)) return runAsCompany(PRINCIPAL, () => responder(formato))
+  const g = await apiGuard('bi.view')
+  if (!g.ok) return g.response
+  return responder(formato)
+}
 
+async function responder(formato: string | null): Promise<NextResponse> {
   try {
     if (formato === 'cotizaciones') {
       const rows = await prisma.quotation.findMany({

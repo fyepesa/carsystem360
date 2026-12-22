@@ -8,6 +8,10 @@ export const dynamic = 'force-dynamic';
 
 /** Inicio de sesión programático: valida credenciales y crea la cookie de sesión. */
 export async function POST(req: Request) {
+  // Solo JSON: un formulario de otro sitio no puede iniciar sesión en el navegador de la víctima (login CSRF).
+  if (!(req.headers.get('content-type') ?? '').toLowerCase().startsWith('application/json')) {
+    return NextResponse.json({ error: 'Solicitud inválida.' }, { status: 415 });
+  }
   let body: { email?: string; password?: string } = {};
   try {
     body = await req.json();

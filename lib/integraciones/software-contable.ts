@@ -8,7 +8,8 @@
 //   observations, numberTemplate y entries[{id, debit|credit, description}]. «id» es el id interno de la cuenta en
 //   Alegra: se configura un mapeo PUC → id en Contabilidad › Integraciones.
 // Sin credenciales el conector trabaja en «modo preparado»: arma la carga y la deja en IntegrationEvent para revisarla.
-// Las credenciales solo se leen de variables de entorno.
+// Las credenciales solo se leen de variables de entorno y son de la empresa principal (integrationEnv()).
+import type { IntegrationEnv } from '@/lib/plataforma/tenancy'
 
 export interface JournalForExport {
   type: string
@@ -65,7 +66,7 @@ export function alegraPayload(e: JournalForExport, accountMap: Record<string, nu
   }
 }
 
-export function siigoConnector(env = process.env): AccountingConnector {
+export function siigoConnector(env: IntegrationEnv): AccountingConnector {
   const base = env.SIIGO_API_URL ?? 'https://api.siigo.com'
   const configured = Boolean(env.SIIGO_USERNAME && env.SIIGO_ACCESS_KEY && env.SIIGO_PARTNER_ID && env.SIIGO_JOURNAL_DOCUMENT_ID)
   const docId = Number(env.SIIGO_JOURNAL_DOCUMENT_ID ?? 0)
@@ -91,7 +92,7 @@ export function siigoConnector(env = process.env): AccountingConnector {
   }
 }
 
-export function alegraConnector(env = process.env): AccountingConnector {
+export function alegraConnector(env: IntegrationEnv): AccountingConnector {
   const base = env.ALEGRA_API_URL ?? 'https://api.alegra.com/api/v1'
   const configured = Boolean(env.ALEGRA_USER && env.ALEGRA_TOKEN)
   return {
@@ -115,6 +116,6 @@ export function alegraConnector(env = process.env): AccountingConnector {
   }
 }
 
-export function connectorFor(id: string): AccountingConnector | null {
-  return id === 'siigo' ? siigoConnector() : id === 'alegra' ? alegraConnector() : null
+export function connectorFor(id: string, env: IntegrationEnv): AccountingConnector | null {
+  return id === 'siigo' ? siigoConnector(env) : id === 'alegra' ? alegraConnector(env) : null
 }
