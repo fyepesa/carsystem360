@@ -3,9 +3,9 @@ import { z } from 'zod'
 import { prisma } from '@/lib/db'
 import { apiGuard, audit } from '@/lib/authz'
 import { badRequest, parseBody, serverError } from '@/lib/api'
-import { encrypt, hint } from '@/lib/canales/cifrado'
+import { encrypt, hint, randomSecret } from '@/lib/canales/cifrado'
 import { readCredentials } from '@/lib/canales/servicio'
-import { normalizeStoreUrl } from '@/lib/canales/reglas'
+import { isShopifyAdminUrl, normalizeStoreUrl } from '@/lib/canales/reglas'
 import { channelFields } from '../form'
 
 export const dynamic = 'force-dynamic'
@@ -36,6 +36,13 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
     if (d.storeUrl) {
       const url = normalizeStoreUrl(d.storeUrl)
       if (!url) return badRequest('La dirección de la tienda no es válida.')
+      if (ch.platform === 'SHOPIFY' && !isShopifyAdminUrl(url)) return badRequest('Para Shopify use la dirección de administración: https://<tienda>.myshopify.com.')
+      if (new URL(url).host !== new URL(ch.storeUrl).host) {
+        // Las claves guardadas nunca se envían a otra tienda: si cambia el dominio hay que escribirlas de nuevo.
+        const nuevas = ch.platform === 'SHOPIFY' ? d.accessToken || (d.clientId && d.clientSecret) : d.consumerKey && d.consumerSecret
+        if (!nuevas) return badRequest('Al cambiar el dominio de la tienda escriba también sus credenciales.')
+        if (ch.platform !== 'SHOPIFY') data.webhookSecret = encrypt(randomSecret())
+      }
       data.storeUrl = url
     }
     let credChanged = false

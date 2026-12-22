@@ -1,9 +1,9 @@
 import { NextResponse } from 'next/server'
 import { z } from 'zod'
-import { prisma } from '@/lib/db'
 import { apiGuard, audit } from '@/lib/authz'
 import { badRequest, optText, parseBody, reqText, serverError } from '@/lib/api'
 import { fechaLegal, radicarSolicitud } from '@/lib/habeas'
+import { customerInScope } from '@/lib/scope'
 import { CANALES_SOLICITUD, DOCUMENTOS_TITULAR, RELACIONES, TIPOS_SOLICITUD, type TipoSolicitud } from '@/lib/privacidad-rules'
 
 export const dynamic = 'force-dynamic'
@@ -31,7 +31,7 @@ export async function POST(req: Request) {
   if (!d.correo && !d.telefono) return badRequest('Indique un correo o un teléfono para responder al titular.')
   try {
     if (d.customerId) {
-      const c = await prisma.customer.findFirst({ where: { id: d.customerId, deletedAt: null }, select: { id: true } })
+      const c = await customerInScope(g.user, d.customerId)
       if (!c) return badRequest('El cliente seleccionado no existe.', 404)
     }
     const r = await radicarSolicitud({ ...d, customerId: d.customerId ?? null }, { id: g.user.id, name: g.user.name ?? null })

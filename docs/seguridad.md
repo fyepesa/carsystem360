@@ -18,7 +18,7 @@ Ocho controles de la guía, dónde están en el código y cuál es la evidencia.
 | Requisito | Estado | Evidencia |
 |-----------|--------|-----------|
 | HTTPS | Vercel sirve solo HTTPS | `publicar-https.png` (candado en carsystem360.vercel.app) |
-| Base sin exponer | Supabase con RLS en las 44 tablas; la app entra con la cadena del servidor, nunca desde el navegador | `publicar-rls.png` (Supabase → Table Editor, RLS activo) |
+| Base sin exponer | Supabase con RLS en las 69 tablas (verificado el 2026-12-22); la app entra con la cadena del servidor, nunca desde el navegador | `publicar-rls.png` (Supabase → Table Editor, RLS activo) |
 | 2FA en GitHub, Vercel y Supabase | Lo activa cada titular de cuenta | `2fa-github.png`, `2fa-vercel.png`, `2fa-supabase.png` |
 | Alerta de presupuesto de la IA | Límite de gasto en la consola de Anthropic; en Google, alerta de presupuesto de Cloud Billing si el proyecto de AI Studio tiene facturación (en el plan gratuito no hay cobro) | `presupuesto-ia.png` |
 | Un comando para arrancar | `./iniciar.sh` o `iniciar.bat` | `arranque-copia-limpia.txt` |
@@ -46,3 +46,21 @@ Las 63 rutas de `app/api` se revisaron el 2026-12-11: todas las internas validan
 - Se retiraron 27 paquetes sin uso (AWS S3, Azure Blob, Plotly, jsonwebtoken, Chart.js, Mapbox, formik, yup, SWR, React Query, etc.).
 - `yarn audit` (2026-12-11): 0 vulnerabilidades, tras actualizar webpack 5.113.0, csv 6.6.4, Vitest 4.1.12 y typescript-eslint 8.75.0.
 - Asesor de seguridad de Supabase: solo el aviso informativo «RLS activo sin políticas» en las 44 tablas, que es lo esperado: nadie entra por la API pública de Supabase; la aplicación usa la cadena del servidor.
+
+## Revisión del 2026-12-22
+
+Se revisaron las rutas de `app/api`, la separación entre empresas, las páginas públicas, las integraciones, las dependencias (`yarn audit`: 0 vulnerabilidades) y la base en Supabase (RLS activo en las 69 tablas, sin funciones `SECURITY DEFINER`). Correcciones, cubiertas en parte por `tests/seguridad.test.ts`:
+
+| Tema | Regla vigente | Dónde |
+|------|---------------|-------|
+| Solicitud pública | Conocer el teléfono de un cliente no permite cambiar su correo | `matchPublicCustomer` en `lib/request-rules.ts` |
+| Alcance del asesor | Pagos, PQR y habeas data solo de su cartera | `lib/scope.ts` |
+| Cuentas de administrador | Solo un Administrador crea, activa o desactiva administradores | `app/api/usuarios` |
+| Separación entre empresas | Las claves de integraciones del servidor y la clave de Power BI pertenecen solo a la empresa principal | `integrationEnv` en `lib/plataforma/tenancy.ts`, `app/api/indicadores` |
+| Tiendas conectadas | No se admiten direcciones IP, nombres internos ni redirecciones; cambiar el dominio exige volver a escribir las credenciales | `lib/canales/red.ts`, `lib/canales/reglas.ts` |
+| Inicio de sesión | Además del límite por cuenta: 30 fallos cada 15 minutos por IP, compartidos entre instancias; el tiempo de respuesta no revela si la cuenta existe; `/api/auth/login` solo acepta JSON | `lib/login-guard.ts`, `auth.ts` |
+| Límites de peticiones | Se cuentan en la base principal: cambiar de empresa no los reinicia | `lib/rate-limit.ts` |
+
+Una clave nueva de integración que se lea de variables de entorno debe pasar por `integrationEnv()`; de lo contrario, otras empresas la usarían.
+
+La migración `docs/migraciones/2026-12-22-permisos-api-supabase.sql` retira los permisos de los roles públicos de Supabase (`anon`, `authenticated`), que la aplicación no usa. Es una segunda barrera por si algún día se desactiva RLS en una tabla. Se aplica por aparte, con autorización.

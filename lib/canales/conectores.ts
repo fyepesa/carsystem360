@@ -4,6 +4,7 @@ import {
   SHOPIFY_API_VERSION, SHOPIFY_TOPICS, WOO_TOPICS, fromShopifyGraphql, fromWoo,
   type ChannelOrder, type Platform,
 } from '@/lib/canales/reglas'
+import { resolvesToPrivate } from '@/lib/canales/red'
 
 export interface ExternalVariant {
   productId: string
@@ -41,12 +42,15 @@ const MAX_PAGES = 40
 export class ChannelApiError extends Error {}
 
 async function call(url: string, init: RequestInit): Promise<{ status: number; body: unknown }> {
+  if (await resolvesToPrivate(new URL(url).hostname)) throw new ChannelApiError('La dirección de la tienda apunta a una red interna. Use el dominio público de la tienda.')
   let res: Response
   try {
-    res = await fetch(url, { ...init, signal: AbortSignal.timeout(TIMEOUT_MS), cache: 'no-store' })
+    // Sin seguir redirecciones: llevarían las credenciales (o la consulta) a una dirección distinta de la configurada.
+    res = await fetch(url, { ...init, redirect: 'manual', signal: AbortSignal.timeout(TIMEOUT_MS), cache: 'no-store' })
   } catch (e) {
     throw new ChannelApiError(`No hubo respuesta de la tienda (${e instanceof Error ? e.name : 'error de red'}).`)
   }
+  if (res.status >= 300 && res.status < 400) throw new ChannelApiError('La tienda redirige a otra dirección. Escriba en el canal la dirección final (por ejemplo, con o sin «www»).')
   const text = await res.text()
   let body: unknown = null
   try {

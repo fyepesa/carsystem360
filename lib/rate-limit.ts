@@ -24,7 +24,7 @@ export function clientIp(req: Request): string {
  * Límite compartido entre instancias para las rutas públicas que escriben en la base (solicitudes,
  * registro, portal). Primero aplica el límite en memoria (frena ráfagas sin tocar la base) y luego
  * cuenta los intentos recientes en AuditLog (entity 'Limite', entityId = huella SHA-256 de la clave,
- * nunca la IP en claro; usa el índice (entity, entityId) existente). Si la base falla, deja pasar:
+ * nunca la IP en claro, y siempre en la bitácora de la empresa principal para que cambiar de /e/<slug> no reinicie el conteo; usa el índice (entity, entityId) existente). Si la base falla, deja pasar:
  * el límite en memoria sigue activo y el formulario no se cae por un error del contador.
  */
 export async function sharedRateLimit(
@@ -35,7 +35,7 @@ export async function sharedRateLimit(
   const local = rateLimit(key, max, windowMs)
   if (!local.ok) return local
   try {
-    const { prisma } = await import('@/lib/db')
+    const { basePrisma: prisma } = await import('@/lib/db')
     const { createHash } = await import('node:crypto')
     const entityId = createHash('sha256').update(key).digest('hex').slice(0, 32)
     const since = new Date(Date.now() - windowMs)

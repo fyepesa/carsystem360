@@ -3,6 +3,7 @@ import { prisma } from '@/lib/db'
 import { formatCOP, formatDate } from '@/lib/format'
 import { toNumber } from '@/lib/contabilidad/asientos'
 import { providerStatus } from '@/lib/integraciones/factura-electronica'
+import { integrationEnv } from '@/lib/plataforma/tenancy'
 import { ActionDialog } from '@/components/admin/action-dialog'
 import { DataTable, LoadError, Pill, type PillTone } from '@/components/admin/module-ui'
 import { FacturarDialog } from '@/components/admin/pedidos/facturar-dialog'
@@ -34,7 +35,7 @@ async function renderFacturasTab({ canIssue }: { canIssue: boolean }) {
       select: { id: true, number: true, date: true, total: true, status: true, customer: { select: { name: true, thirdParty: { select: { id: true } } } } },
     }),
   ])
-  const prov = providerStatus()
+  const prov = providerStatus(await integrationEnv())
   return (
     <div className="space-y-6">
       <p className="text-sm text-muted-foreground">

@@ -6,6 +6,7 @@ import { DataTable, LoadError, Pill } from '@/components/admin/module-ui'
 import { ENTRY_TONE, FilterForm, money } from '@/components/admin/contabilidad/ui'
 import { EntryForm } from '@/components/admin/contabilidad/entry-form'
 import { siigoConnector, alegraConnector } from '@/lib/integraciones/software-contable'
+import { integrationEnv } from '@/lib/plataforma/tenancy'
 
 export async function ComprobantesTab(props: Parameters<typeof renderComprobantesTab>[0]) {
   return renderComprobantesTab(props).catch((e: unknown) => {
@@ -30,7 +31,8 @@ async function renderComprobantesTab({ canManage, tipo, q }: { canManage: boolea
   ])
   const parentSet = new Set(parents.map((p) => p.parentCode))
   const leaves = accounts.filter((a) => !parentSet.has(a.code))
-  const connectors = [siigoConnector(), alegraConnector()]
+  const env = await integrationEnv()
+  const connectors = [siigoConnector(env), alegraConnector(env)]
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-end justify-between gap-3">

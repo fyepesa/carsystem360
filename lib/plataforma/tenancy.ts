@@ -189,6 +189,16 @@ export async function currentTenant(): Promise<Tenant> {
   return p
 }
 
+/**
+ * Variables de entorno de las integraciones con cuenta propia (proveedor DIAN, Siigo, Alegra, correo interno).
+ * Esas cuentas son de la empresa principal: las demás empresas reciben un entorno vacío, así ninguna factura,
+ * contabiliza ni envía datos con las credenciales de otra.
+ */
+export type IntegrationEnv = Record<string, string | undefined>
+export async function integrationEnv(): Promise<IntegrationEnv> {
+  return (await currentTenant()).companyId === PRINCIPAL_ID ? process.env : {}
+}
+
 // ───────────── Despachador (lo exporta lib/db.ts como `prisma`) ─────────────
 const RAW = new Set(['$queryRaw', '$executeRaw', '$queryRawUnsafe', '$executeRawUnsafe'])
 const LAZY = Symbol('cs360.lazy')

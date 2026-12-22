@@ -4,7 +4,7 @@ import { prisma } from '@/lib/db'
 import { apiGuard, audit } from '@/lib/authz'
 import { badRequest, parseBody, serverError, withCodeRetry } from '@/lib/api'
 import { encrypt, hint, randomSecret } from '@/lib/canales/cifrado'
-import { normalizeStoreUrl, platformLabel } from '@/lib/canales/reglas'
+import { isShopifyAdminUrl, normalizeStoreUrl, platformLabel } from '@/lib/canales/reglas'
 import { channelFields } from './form'
 
 export const dynamic = 'force-dynamic'
@@ -26,7 +26,7 @@ export async function POST(req: Request) {
   let webhookSecret: string
   let credHint: string
   if (d.platform === 'SHOPIFY') {
-    if (!/\.myshopify\.com$/.test(new URL(storeUrl).hostname)) return badRequest('Para Shopify use la dirección de administración: https://<tienda>.myshopify.com.')
+    if (!isShopifyAdminUrl(storeUrl)) return badRequest('Para Shopify use la dirección de administración: https://<tienda>.myshopify.com.')
     if (d.accessToken) credentials = { accessToken: d.accessToken }
     else if (d.clientId && d.clientSecret) credentials = { clientId: d.clientId, clientSecret: d.clientSecret }
     else return badRequest('Escriba el token de acceso de la app, o el Client ID y el Client secret.')

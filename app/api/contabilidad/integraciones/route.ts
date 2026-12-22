@@ -7,6 +7,7 @@ import { badRequest, parseBody, serverError } from '@/lib/api'
 import { ALEGRA_KEY, alegraOptions, saveJson } from '@/lib/contabilidad/config'
 import { toNumber } from '@/lib/contabilidad/asientos'
 import { connectorFor } from '@/lib/integraciones/software-contable'
+import { integrationEnv } from '@/lib/plataforma/tenancy'
 
 export const dynamic = 'force-dynamic'
 
@@ -47,7 +48,7 @@ export async function POST(req: Request) {
     })
     if (!e) return badRequest('El comprobante no existe.', 404)
     if (e.status !== 'CONTABILIZADO') return badRequest('Solo se envían comprobantes contabilizados.')
-    const c = connectorFor(d.connector)!
+    const c = connectorFor(d.connector, await integrationEnv())!
     const opts = d.connector === 'alegra' ? await alegraOptions() : undefined
     const r = await c.push(
       { type: e.type, number: e.number, date: e.date, description: e.description, documentRef: e.documentRef, lines: e.lines.map((l) => ({ accountCode: l.account.code, debit: toNumber(l.debit), credit: toNumber(l.credit), description: l.description, thirdPartyDocument: l.thirdParty?.documentNumber ?? null })) },

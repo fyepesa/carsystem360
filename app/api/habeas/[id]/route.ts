@@ -7,6 +7,7 @@ import { deliverEmail } from '@/lib/email'
 import { respuestaAsesorEmail } from '@/lib/email-templates'
 import { withConsent } from '@/lib/email-marketing-rules'
 import { fechaLegal } from '@/lib/habeas'
+import { customerInScope } from '@/lib/scope'
 import { recordConsent, reporteTitular, suprimirTitular } from '@/lib/privacidad'
 import {
   ABIERTAS, DIAS_REQUERIR_COMPLETAR, PLAZOS, addBusinessDays, claseDe, fechaDesistimiento, vencimiento,
@@ -46,6 +47,8 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
   try {
     const r = await prisma.habeasRequest.findUnique({ where: { id } })
     if (!r) return badRequest('La solicitud no existe.', 404)
+    // Responder puede entregar, cambiar o suprimir los datos del cliente: el asesor solo actúa sobre su cartera.
+    if (r.customerId && !(await customerInScope(g.user, r.customerId))) return badRequest('El cliente de esta solicitud no está en su cartera. La gestiona Coordinación o el Administrador.', 403)
     const tipo = r.type as TipoSolicitud
     const clase = claseDe(tipo)
     const abierta = ABIERTAS.includes(r.status as EstadoSolicitud)
@@ -61,7 +64,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
       case 'verificar': {
         let customerId = r.customerId
         if (d.customerId) {
-          const c = await prisma.customer.findFirst({ where: { id: d.customerId, deletedAt: null }, select: { id: true } })
+          const c = await customerInScope(g.user, d.customerId)
           if (!c) return badRequest('El cliente seleccionado no existe.', 404)
           customerId = c.id
         }
