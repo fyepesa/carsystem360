@@ -8,9 +8,14 @@ import { homeFor } from '@/lib/rbac'
 import { BrandLogo } from '@/components/brand-logo'
 import { ThemeToggle } from '@/components/theme-toggle'
 import { CompanyRegisterForm } from './company-form'
+import { pageMetadata } from '@/lib/seo'
 
 export const dynamic = 'force-dynamic'
-export const metadata: Metadata = { title: 'Registrar mi empresa', description: 'Registre su empresa o tienda en línea en CarSystem360.' }
+export const metadata: Metadata = pageMetadata({
+  title: 'Registre su empresa o tienda en línea | CarSystem360',
+  description: 'Registre su almacén, distribuidora o tienda en línea en CarSystem360 con el RUT y, si es empresa, la Cámara de Comercio.',
+  path: '/registro-empresa',
+})
 
 export default async function RegistroEmpresaPage() {
   const state = await getUserState()

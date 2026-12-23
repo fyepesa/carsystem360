@@ -9,6 +9,7 @@ export const dynamic = 'force-dynamic'
 export const metadata: Metadata = {
   title: 'Política de tratamiento de datos personales',
   description: 'Cómo tratamos sus datos personales y cómo ejercer sus derechos de conocer, actualizar, rectificar y suprimir (Ley 1581 de 2012).',
+  alternates: { canonical: '/privacidad' },
 }
 
 const fechaLarga = (iso: string) =>

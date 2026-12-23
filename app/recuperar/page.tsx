@@ -1,8 +1,9 @@
 import type { Metadata } from 'next'
 import { AccountPage } from '@/components/account-page'
 import { RecoverForm } from './recover-form'
+import { NO_INDEX } from '@/lib/seo'
 
-export const metadata: Metadata = { title: 'Recuperar contraseña' }
+export const metadata: Metadata = { title: 'Recuperar contraseña', robots: NO_INDEX }
 
 export default function RecuperarPage() {
   return (

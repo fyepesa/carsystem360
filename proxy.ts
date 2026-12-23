@@ -20,6 +20,8 @@ export function proxy(req: NextRequest) {
     url.pathname = m[2] && m[2] !== '/' ? m[2] : '/catalogo'
     if (slug !== 'principal') headers.set(HEADER, slug)
     const res = NextResponse.rewrite(url, { request: { headers } })
+    // Las tiendas de las empresas no se indexan todavía: sus enlaces internos dependen de una cookie que Google no usa.
+    res.headers.set('X-Robots-Tag', 'noindex')
     // Los webhooks no necesitan cookie; las páginas sí (navegación posterior sin el prefijo).
     if (!url.pathname.startsWith('/api/')) {
       if (slug === 'principal') res.cookies.delete(COOKIE)

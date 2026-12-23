@@ -7,9 +7,10 @@ import { homeFor } from '@/lib/rbac'
 import { BrandLogo } from '@/components/brand-logo'
 import { ThemeToggle } from '@/components/theme-toggle'
 import { RegisterForm } from './register-form'
+import { NO_INDEX } from '@/lib/seo'
 
 export const dynamic = 'force-dynamic'
-export const metadata: Metadata = { title: 'Registro de clientes' }
+export const metadata: Metadata = { title: 'Registro de clientes', robots: NO_INDEX }
 
 export default async function RegistroPage() {
   const state = await getUserState()

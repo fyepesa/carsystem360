@@ -6,10 +6,12 @@ export function BrandLogo({
   className,
   compact = false,
   tone = 'light',
+  subtitle = 'Repuestos S.A.S.',
 }: {
   className?: string
   compact?: boolean
   tone?: 'light' | 'dark'
+  subtitle?: string
 }) {
   return (
     <div className={cn('flex items-center gap-2.5 select-none', className)}>
@@ -38,7 +40,7 @@ export function BrandLogo({
               tone === 'light' ? 'text-white/60' : 'text-muted-foreground',
             )}
           >
-            Repuestos S.A.S.
+            {subtitle}
           </span>
         </span>
       )}

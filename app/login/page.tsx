@@ -6,9 +6,10 @@ import { homeFor } from '@/lib/rbac'
 import { BrandLogo } from '@/components/brand-logo'
 import { ThemeToggle } from '@/components/theme-toggle'
 import { LoginForm } from './login-form'
+import { NO_INDEX } from '@/lib/seo'
 
 export const dynamic = 'force-dynamic'
-export const metadata: Metadata = { title: 'Iniciar sesión' }
+export const metadata: Metadata = { title: 'Iniciar sesión', robots: NO_INDEX }
 
 const FEATURES = [
   { icon: Users, text: 'Clientes, interacciones y seguimiento comercial en un solo lugar' },
