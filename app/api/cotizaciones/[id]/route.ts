@@ -4,7 +4,9 @@ import { prisma } from '@/lib/db'
 import { apiGuard, audit } from '@/lib/authz'
 import { badRequest, optText, parseBody, serverError } from '@/lib/api'
 import { QUOTATION_SETTABLE } from '@/lib/catalogs'
-import { ownEmployeeCode } from '@/lib/scope'
+import { ownEmployeeCode, quoteScope } from '@/lib/scope'
+import { formatCOP, formatDate, formatDateTime } from '@/lib/format'
+import type { DetailPayload } from '@/components/admin/detail-dialog'
 
 export const dynamic = 'force-dynamic'
 
@@ -12,6 +14,53 @@ const schema = z.object({
   status: z.enum(QUOTATION_SETTABLE, { error: 'Seleccione un estado válido.' }),
   note: optText(300),
 })
+
+const QUOTE_LABEL: Record<string, string> = {
+  NUEVA: 'Nueva', EN_REVISION: 'En revisión', PENDIENTE_INFO: 'Pendiente de información', COTIZADA: 'Cotizada', ENVIADA: 'Enviada',
+  EN_SEGUIMIENTO: 'En seguimiento', ACEPTADA: 'Aceptada', RECHAZADA: 'Rechazada', VENCIDA: 'Vencida', CONVERTIDA: 'Convertida en pedido',
+}
+
+/** Detalle de una cotización: líneas con lo disponible hoy, vigencia e historial (quotes.view, dentro del alcance). */
+export async function GET(_req: Request, { params }: { params: Promise<{ id: string }> }) {
+  const g = await apiGuard('quotes.view')
+  if (!g.ok) return g.response
+  const { id } = await params
+  try {
+    const q = await prisma.quotation.findFirst({
+      where: { AND: [{ id }, quoteScope(g.user)] },
+      select: {
+        date: true, validUntil: true, channel: true, vehicleText: true, requestText: true, notes: true, subtotal: true, discount: true, tax: true, total: true, lossReason: true, lossNotes: true,
+        customer: { select: { code: true, name: true, phone: true, email: true } }, advisor: { select: { label: true } }, order: { select: { number: true } },
+        items: { orderBy: { createdAt: 'asc' }, select: { id: true, description: true, quantity: true, unitPrice: true, discountPct: true, lineTotal: true, product: { select: { sku: true, stockOnHand: true, stockReserved: true } } } },
+        history: { orderBy: { createdAt: 'asc' }, select: { toStatus: true, note: true, userName: true, createdAt: true } },
+      },
+    })
+    if (!q) return badRequest('La cotización no existe o no está a su cargo.', 404)
+    const fact = (label: string, value?: string | null) => (value ? [{ label, value }] : [])
+    const payload: DetailPayload = {
+      facts: [
+        { label: 'Cliente', value: q.customer ? `${q.customer.code} · ${q.customer.name}` : 'Mostrador' },
+        ...fact('Teléfono', q.customer?.phone), ...fact('Correo', q.customer?.email),
+        { label: 'Fecha', value: formatDate(q.date) },
+        ...(q.validUntil ? [{ label: 'Válida hasta', value: formatDate(q.validUntil) }] : []),
+        ...fact('Asesor', q.advisor?.label ?? 'Sin asignar'), ...fact('Canal', q.channel), ...fact('Vehículo', q.vehicleText), ...fact('Pedido', q.order?.number),
+        { label: 'Subtotal', value: formatCOP(Number(q.subtotal)) },
+        ...(Number(q.discount) > 0 ? [{ label: 'Descuento', value: formatCOP(Number(q.discount)) }] : []),
+        { label: 'IVA', value: formatCOP(Number(q.tax)) }, { label: 'Total', value: formatCOP(Number(q.total)) },
+        ...fact('Solicitud del cliente', q.requestText), ...fact('Notas', q.notes), ...fact('Motivo de pérdida', [q.lossReason, q.lossNotes].filter(Boolean).join(' · ')),
+      ],
+      columns: ['SKU', 'Producto', 'Cantidad', 'Disponible hoy', 'Precio', 'Desc.', 'Total línea'],
+      lines: q.items.map((i) => ({
+        id: i.id,
+        cells: [i.product.sku, i.description, String(i.quantity), String(i.product.stockOnHand - i.product.stockReserved), formatCOP(Number(i.unitPrice)), `${Number(i.discountPct).toLocaleString('es-CO')} %`, formatCOP(Number(i.lineTotal))],
+      })),
+      sections: [{ title: 'Historial', items: q.history.map((h) => ({ title: `${QUOTE_LABEL[h.toStatus] ?? h.toStatus} · ${formatDateTime(h.createdAt)}`, detail: [h.note, h.userName].filter(Boolean).join(' · ') })) }].filter((s) => s.items.length),
+    }
+    return NextResponse.json(payload)
+  } catch (e) {
+    return serverError('Error consultando cotización', e)
+  }
+}
 
 /** Cambia el estado de una cotización (quotes.edit). El asesor solo sobre las suyas. */
 export async function PATCH(req: Request, { params }: { params: Promise<{ id: string }> }) {

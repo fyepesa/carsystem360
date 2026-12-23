@@ -9,17 +9,23 @@ type Summary = Record<string, string | number>
 function buildManifest(s: Summary): VizManifest {
   const t = (k: string, fallback = '') => String(s?.[k] ?? fallback)
   const asesor = s?.scope === 'asesor'
+  const commercial = Number(s?.commercial) === 1
+  const inventory = Number(s?.inventoryVisible) === 1
+  // Solo los bloques que el servidor entregó a este rol.
+  const visible = (id?: string) => (id === 'kpi_inventario' || id === 'inventario' ? inventory : commercial)
   return {
     title: t('title', 'Indicadores comerciales y de inventario'),
     eyebrow: `Carsystem Repuestos S.A.S. · Histórico jul–sep 2026${asesor ? ' · Vista: sus cotizaciones' : ''}`,
-    subtitle: `Cotizaciones, pedidos, interacciones e inventario cargados desde los archivos fuente. Valores en COP sin IVA. PQR abiertas: ${t('pqr', '0')}.`,
+    subtitle: commercial
+      ? `Cotizaciones, pedidos${inventory ? ', interacciones e inventario' : ' e interacciones'} cargados desde los archivos fuente. Valores en COP sin IVA.${s?.pqr === undefined ? '' : ` PQR abiertas: ${t('pqr')}.`}`
+      : 'Diferencias entre el stock del sistema y el conteo físico.',
     theme: 'auto',
     sources: [
       { id: 'db', label: 'Base de datos CARSYSTEM 360°' },
       { id: 'csv', label: 'Importación inicial de 8 archivos CSV' },
     ],
     colors: { ganado: 'accent', perdido: 'neg' },
-    tiles: [
+    tiles: ([
       { id: 'kpi_ventas', type: 'kpi', span: 3, data: 'kpis', where: { metric: 'ventas' }, accent: 'accent' },
       { id: 'kpi_cierre', type: 'kpi', span: 3, data: 'kpis', where: { metric: 'cierre' }, accent: 'accent' },
       { id: 'kpi_cotizaciones', type: 'kpi', span: 3, data: 'kpis', where: { metric: 'cotizaciones' }, accent: 'accent' },
@@ -136,11 +142,11 @@ function buildManifest(s: Summary): VizManifest {
         sort: { field: 'diferencia', dir: 'asc' },
         source: 'db',
       },
-    ],
+    ] satisfies VizManifest['tiles']).filter((x) => visible(x.id)),
   }
 }
 
-export function DashboardView({ firstName, initialData }: { firstName: string; initialData: Promise<DashboardPayload | null> }) {
+export function DashboardView({ initialData }: { initialData: Promise<DashboardPayload | null> }) {
   // Primera carga: la promesa la inicia la página en el servidor; `use` espera dentro del Suspense de la página.
   const initial = use(initialData)
   const { data, dataAsOf, error } = useDashboardData('/api/dashboard', 5 * 60_000, initial)
@@ -150,11 +156,6 @@ export function DashboardView({ firstName, initialData }: { firstName: string; i
 
   return (
     <div className="min-h-[60vh]">
-      <div className="px-4 pb-1 pt-5 sm:px-6 lg:px-8">
-        <p className="text-sm text-muted-foreground">
-          Hola{firstName ? `, ${firstName}` : ''}. Este es el pulso comercial y operativo de Carsystem.
-        </p>
-      </div>
       {error && !ready && (
         <div className="mx-4 mt-4 flex items-center gap-2 rounded-lg bg-destructive/10 px-4 py-3 text-sm text-destructive sm:mx-6 lg:mx-8" role="alert">
           <AlertTriangle className="h-4 w-4" /> No fue posible cargar los indicadores ({error}). Intente recargar la página.

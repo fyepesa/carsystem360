@@ -4,9 +4,12 @@ import { requireStaff } from '@/lib/authz'
 import { prisma } from '@/lib/db'
 import { hasPermission, can } from '@/lib/rbac'
 import { formatCOP, formatDate } from '@/lib/format'
-import { customerOptions } from '@/lib/scope'
+import { customerOptions, isAdvisorScoped, orderScope } from '@/lib/scope'
+import { ORDER_FILTERS, orderFilter } from '@/lib/filtros'
 import { ORDER_STATUS_OPTIONS, PAYMENT_METHODS, QUOTATION_CHANNELS, opts } from '@/lib/catalogs'
 import { ActionDialog } from '@/components/admin/action-dialog'
+import { DetailDialog } from '@/components/admin/detail-dialog'
+import { FilterBar } from '@/components/admin/filter-bar'
 import { LineItemsDialog } from '@/components/admin/line-items-dialog'
 import { listWarehouses, warehouseOptions } from '@/lib/bodegas'
 import { DataTable, LoadError, ModuleHeader, Pill, RoleActions } from '@/components/admin/module-ui'
@@ -37,26 +40,31 @@ const PAY: Record<string, { label: string; tone: PillTone }> = {
   PENDIENTE: { label: 'Pendiente', tone: 'muted' },
 }
 
-export default async function PedidosPage({ searchParams }: { searchParams: Promise<{ vista?: string }> }) {
+export default async function PedidosPage({ searchParams }: { searchParams: Promise<{ vista?: string; filtro?: string }> }) {
   const user = await requireStaff('orders.view', '/admin/pedidos')
   const canCreate = can(user, 'orders.manage')
   const canPay = can(user, 'payments.register')
   const canPrepare = can(user, 'orders.prepare')
   const canCancel = can(user, 'orders.cancel')
   const seeAll = can(user, 'orders.view_all')
-  const scoped = user.role === 'ASESOR' && !seeAll
+  const scoped = isAdvisorScoped(user) && !seeAll
   const canCredit = can(user, 'credit.manage')
-  // La cartera de toda la empresa la ven quienes ven todos los pedidos o administran el crédito.
+  // La cartera de toda la empresa la ven quienes cobran, administran el crédito o llevan la contabilidad (no Bodega ni Logística).
+  const seeCredit = canCredit || (seeAll && (canPay || can(user, 'accounting.view')))
+  // El saldo por cobrar no es tarea de Bodega ni de Logística.
+  const { por_cobrar, ...opFilters } = ORDER_FILTERS
+  const filters = canPay || seeCredit ? { ...opFilters, por_cobrar } : opFilters
   const canInvoice = can(user, 'invoicing.issue')
   const seeInvoices = canInvoice || can(user, 'accounting.view')
   const canChannels = can(user, 'channels.operate')
   const tabs = [
     { id: 'pedidos', label: 'Pedidos' },
     ...(seeInvoices ? [{ id: 'facturas', label: 'Facturas electrónicas' }] : []),
-    ...(seeAll || canCredit ? [{ id: 'cartera', label: 'Cartera y crédito' }] : []),
+    ...(seeCredit ? [{ id: 'cartera', label: 'Cartera y crédito' }] : []),
     ...(canChannels ? [{ id: 'canales', label: 'Canales' }] : []),
   ]
-  const { vista } = await searchParams
+  const { vista, filtro } = await searchParams
+  const filter = orderFilter(filtro)
   const tab = tabs.find((t) => t.id === vista)?.id ?? 'pedidos'
 
   let rows: Awaited<ReturnType<typeof load>> = []
@@ -68,7 +76,7 @@ export default async function PedidosPage({ searchParams }: { searchParams: Prom
 
   async function load() {
     return prisma.order.findMany({
-      where: { ...(scoped ? { createdById: user.id } : {}) },
+      where: { AND: [orderScope(user), filter ? ORDER_FILTERS[filter].where : {}] },
       orderBy: [{ date: 'desc' }, { number: 'desc' }],
       take: 300,
       select: {
@@ -127,7 +135,7 @@ export default async function PedidosPage({ searchParams }: { searchParams: Prom
         { label: 'Consultar', allowed: true },
         { label: 'Crear pedido directo', allowed: canCreate },
         { label: 'Registrar pago', allowed: canPay },
-        { label: 'Despachar', allowed: canPrepare },
+        { label: 'Preparar y despachar', allowed: canPrepare },
         { label: 'Cancelar', allowed: canCancel },
         { label: 'Definir cupo de crédito', allowed: canCredit },
         { label: 'Facturar electrónicamente', allowed: canInvoice },
@@ -144,6 +152,7 @@ export default async function PedidosPage({ searchParams }: { searchParams: Prom
           </Link>
         ))}
       </nav>
+      {tab === 'pedidos' && <FilterBar base="/admin/pedidos" options={filters} active={filter} />}
       {tab === 'canales' ? (
         <CanalesTab canOperate={canChannels} canConfigure={can(user, 'channels.manage')} />
       ) : tab === 'cartera' ? (
@@ -154,10 +163,10 @@ export default async function PedidosPage({ searchParams }: { searchParams: Prom
         <LoadError what="los pedidos" />
       ) : (
         <DataTable
-          title={`Pedidos (${rows.length})`}
+          title={`${filter ? `Pedidos · ${ORDER_FILTERS[filter].label}` : 'Pedidos'} (${rows.length})`}
           columns={['Número', 'Fecha', 'Cliente', 'Estado', 'Pago', 'Total', 'Acciones']}
           minWidth={1040}
-          empty="No hay pedidos."
+          empty={filter ? 'No hay pedidos con este filtro.' : 'No hay pedidos.'}
           rows={rows.map((o) => {
             const st = STATUS[o.status] ?? { label: o.status, tone: 'muted' as PillTone }
             const pay = PAY[o.paymentStatus] ?? { label: o.paymentStatus, tone: 'muted' as PillTone }
@@ -177,6 +186,10 @@ export default async function PedidosPage({ searchParams }: { searchParams: Prom
                 <div key="p" className="space-y-1"><Pill tone={pay.tone}>{pay.label}</Pill>{o.salesInvoices[0] && <p className="font-mono text-xs text-muted-foreground">Fact. {o.salesInvoices[0].fullNumber}</p>}{balance > 0 && !locked && <p className="text-xs text-muted-foreground">Saldo {formatCOP(balance)}</p>}</div>,
                 <span key="t" className="whitespace-nowrap text-xs font-semibold">{formatCOP(total)}</span>,
                 <div key="a" className="flex flex-wrap gap-2">
+                  <DetailDialog title={`Pedido ${o.number}`} endpoint={`/api/pedidos/${o.id}`} />
+                  {!locked && canPrepare && !canCreate && o.status === 'CONFIRMADO' && (
+                    <ActionDialog label="Preparar" title={`Preparar ${o.number}`} description="El pedido pasa a «En preparación» para que ventas sepa que ya lo están alistando." endpoint={`/api/pedidos/${o.id}`} method="PATCH" icon="clipboard" variant="outline" size="sm" submitLabel="Iniciar preparación" fixed={{ status: 'PREPARACION' }} fields={[]} />
+                  )}
                   {!locked && canInvoice && !o.salesInvoices[0] && ['CONFIRMADO', 'PREPARACION', 'DESPACHADO', 'ENTREGADO', 'PARCIAL'].includes(o.status) && (
                     <FacturarDialog orderId={o.id} number={o.number} customerName={o.customer?.name ?? null} hasThirdParty={!o.customer || Boolean(o.customer.thirdParty)} />
                   )}

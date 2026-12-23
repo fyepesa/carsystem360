@@ -3,9 +3,12 @@ import { requireStaff } from '@/lib/authz'
 import { prisma } from '@/lib/db'
 import { hasPermission, can } from '@/lib/rbac'
 import { formatCOP, formatDate } from '@/lib/format'
-import { customerOptions, ownEmployeeCode } from '@/lib/scope'
+import { customerOptions, quoteScope } from '@/lib/scope'
+import { QUOTE_FILTERS, quoteFilter } from '@/lib/filtros'
 import { LOSS_REASONS, QUOTATION_CHANNELS, QUOTATION_STATUS_OPTIONS, opts } from '@/lib/catalogs'
 import { ActionDialog } from '@/components/admin/action-dialog'
+import { DetailDialog } from '@/components/admin/detail-dialog'
+import { FilterBar } from '@/components/admin/filter-bar'
 import { LineItemsDialog } from '@/components/admin/line-items-dialog'
 import { DataTable, LoadError, ModuleHeader, Pill, RoleActions } from '@/components/admin/module-ui'
 import type { PillTone } from '@/components/admin/module-ui'
@@ -26,8 +29,9 @@ const STATUS: Record<string, { label: string; tone: PillTone }> = {
   CONVERTIDA: { label: 'Convertida', tone: 'turquoise' },
 }
 
-export default async function CotizacionesPage() {
+export default async function CotizacionesPage({ searchParams }: { searchParams: Promise<{ filtro?: string }> }) {
   const user = await requireStaff('quotes.view', '/admin/cotizaciones')
+  const filter = quoteFilter((await searchParams).filtro)
   const canCreate = can(user, 'quotes.create')
   const canEdit = can(user, 'quotes.edit')
   const canConvert = can(user, 'quotes.convert')
@@ -40,10 +44,9 @@ export default async function CotizacionesPage() {
   let failed = false
 
   async function load() {
-    const code = scoped ? (await ownEmployeeCode(user)) ?? '__sin_codigo__' : null
     return prisma.quotation.findMany({
       // El asesor ve las suyas y las automáticas que aún no tienen asesor (para poder cerrarlas).
-      where: { deletedAt: null, ...(code ? { OR: [{ advisorCode: code }, { advisorCode: null, sourceFile: 'auto' }] } : {}) },
+      where: { AND: [quoteScope(user), filter ? QUOTE_FILTERS[filter].where(new Date()) : {}] },
       orderBy: [{ date: 'desc' }, { number: 'desc' }],
       take: 300,
       select: {
@@ -71,7 +74,7 @@ export default async function CotizacionesPage() {
       <ModuleHeader
         icon="FileText"
         title="Cotizaciones"
-        description={scoped ? 'Sus cotizaciones. Cree, actualice el estado y convierta las aceptadas en pedidos.' : 'Cotizaciones de la empresa. Cree, actualice el estado y conviertas las aceptadas en pedidos.'}
+        description={scoped ? 'Sus cotizaciones. Cree, actualice el estado y convierta las aceptadas en pedidos.' : 'Cotizaciones de la empresa. Cree, actualice el estado y convierta las aceptadas en pedidos.'}
         actions={
           canCreate ? (
             <LineItemsDialog
@@ -99,14 +102,15 @@ export default async function CotizacionesPage() {
         { label: 'Cambiar estado', allowed: canEdit },
         { label: 'Convertir en pedido', allowed: canConvert },
       ]} />
+      <FilterBar base="/admin/cotizaciones" options={QUOTE_FILTERS} active={filter} />
       {failed ? (
         <LoadError what="las cotizaciones" />
       ) : (
         <DataTable
-          title={`Cotizaciones (${rows.length})`}
+          title={`${filter ? `Cotizaciones · ${QUOTE_FILTERS[filter].label}` : 'Cotizaciones'} (${rows.length})`}
           columns={['Número', 'Fecha', 'Cliente', 'Canal', 'Estado', 'Total', 'Acciones']}
           minWidth={960}
-          empty="No hay cotizaciones."
+          empty={filter ? 'No hay cotizaciones con este filtro.' : 'No hay cotizaciones.'}
           rows={rows.map((q) => {
             const st = STATUS[q.status] ?? { label: q.status, tone: 'muted' as PillTone }
             return {
@@ -119,6 +123,7 @@ export default async function CotizacionesPage() {
                 <div key="s" className="space-y-1"><Pill tone={st.tone}>{st.label}</Pill>{q.order && <p className="text-xs text-muted-foreground">Pedido {q.order.number}</p>}{q.lossReason && <p className="text-xs text-muted-foreground">Motivo: {q.lossReason}</p>}{q.sourceFile === 'auto' && <Pill tone="electric">Automática</Pill>}</div>,
                 <span key="t" className="whitespace-nowrap text-xs font-semibold">{formatCOP(Number(q.total))}</span>,
                 <div key="a" className="flex flex-wrap gap-2">
+                  <DetailDialog title={`Cotización ${q.number}`} endpoint={`/api/cotizaciones/${q.id}`} />
                   {canEdit && q.status !== 'CONVERTIDA' && (
                     <ActionDialog label="Estado" title={`Cambiar estado de ${q.number}`} endpoint={`/api/cotizaciones/${q.id}`} method="PATCH" icon="check" variant="outline" size="sm" submitLabel="Guardar"
                       fields={[{ name: 'status', label: 'Nuevo estado', type: 'select', required: true, options: [...QUOTATION_STATUS_OPTIONS], defaultValue: q.status }, { name: 'note', label: 'Nota', type: 'textarea' }]} />

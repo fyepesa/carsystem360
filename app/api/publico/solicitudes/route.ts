@@ -1,6 +1,7 @@
 import { NextResponse, after } from 'next/server'
 import { z } from 'zod'
 import { prisma } from '@/lib/db'
+import { notifyPermission } from '@/lib/avisos-internos'
 import { audit } from '@/lib/authz'
 import { badRequest, optText, parseBody, reqText, serverError, withCodeRetry } from '@/lib/api'
 import { nextSerial } from '@/lib/consecutivos'
@@ -159,12 +160,6 @@ export async function POST(req: Request) {
             select: { id: true, code: true },
           })
           if (campaign) await tx.campaignAttribution.create({ data: { campaignId: campaign.id, interactionId: advisor.id, customerId: customer.id, method: 'codigo_enlace' } })
-          const detalle = split.asesor.map((l) => `${l.cantidad} × ${l.sku} (disponible ${l.disponible})`).join(', ')
-          for (const role of ['ASESOR', 'COORDINACION']) {
-            await tx.notification.create({
-              data: { roleCode: role, type: 'SOLICITUD_SIN_EXISTENCIAS', title: `Solicitud ${advisor.code} sin existencias`, message: `${customer.name} pide ${detalle}.`, link: '/admin/atencion?vista=bandeja' },
-            })
-          }
         }
 
         // ── Líneas con existencias: una cotización automática con todas ──
@@ -248,6 +243,10 @@ export async function POST(req: Request) {
     if (advisor) {
       const lineas = split.asesor.map((l) => ({ sku: l.sku, producto: bySku.get(l.sku)!.name, cantidad: l.cantidad, disponible: l.disponible }))
       pendientes = { solicitud: advisor.code, lineas }
+      await notifyPermission('comms.manage', {
+        type: 'SOLICITUD_SIN_EXISTENCIAS', title: `Solicitud ${advisor.code} sin existencias`,
+        message: `${customer.name} pide ${lineas.map((l) => `${l.cantidad} × ${l.sku} (disponible ${l.disponible})`).join(', ')}.`, link: '/admin/atencion?vista=bandeja',
+      })
       const detalleTexto = lineas.map((l) => `${l.cantidad} × ${l.sku} ${l.producto} (disponible ${l.disponible})`).join('\n')
       const asesores = await internalRecipients('asesores')
       await deliverEmail('solicitud.sin_existencias', advisor.code,

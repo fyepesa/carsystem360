@@ -3,6 +3,7 @@ import { z } from 'zod'
 import { prisma } from '@/lib/db'
 import { apiGuard, audit } from '@/lib/authz'
 import { badRequest, parseBody, reqText, serverError } from '@/lib/api'
+import { notifyPermission } from '@/lib/avisos-internos'
 import { createWithSerial } from '@/lib/consecutivos'
 import { PQR_TYPES } from '@/lib/catalogs'
 import { sharedRateLimit } from '@/lib/rate-limit'
@@ -46,6 +47,7 @@ export async function POST(req: Request) {
         })
       })
       await audit(g.user, 'PORTAL_SOLICITUD_COTIZACION', 'Interaction', created.id, { codigo: created.code, cliente: customer.code })
+      await notifyPermission('comms.manage', { type: 'SOLICITUD_PORTAL', title: `Solicitud ${created.code} desde el portal`, message: `El cliente ${customer.code} pide una cotización.`, link: '/admin/atencion' })
       return NextResponse.json({ message: `Solicitud ${created.code} enviada. Un asesor le responderá por su canal preferido.` }, { status: 201 })
     }
 
@@ -59,6 +61,7 @@ export async function POST(req: Request) {
       })
     })
     await audit(g.user, 'PORTAL_RADICAR_PQR', 'CustomerRequest', created.id, { codigo: created.code, cliente: customer.code, tipo: d.type })
+    await notifyPermission('pqr.manage', { type: 'PQR_PORTAL', title: `${d.type} ${created.code} desde el portal`, message: `El cliente ${customer.code} radicó una ${d.type.toLowerCase()}. Plazo: 15 días.`, link: '/admin/pqr' })
     return NextResponse.json({ message: `${d.type} ${created.code} radicada. Le responderemos en máximo 15 días.` }, { status: 201 })
   } catch (e) {
     return serverError('Error registrando solicitud del portal', e)

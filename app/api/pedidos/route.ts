@@ -9,6 +9,7 @@ import { hasPermission, can } from '@/lib/rbac'
 import { minMarginPct } from '@/lib/settings'
 import { customerInScope } from '@/lib/scope'
 import { FlowError, reserveOrderItems, resolveWarehouse } from '@/lib/stock'
+import { notifyNewOrder } from '@/lib/avisos-internos'
 import { alertReorder } from '@/lib/reorden'
 import { CreditWarning, checkCredit, creditResponseBody } from '@/lib/credito'
 
@@ -69,6 +70,7 @@ export async function POST(req: Request) {
     await audit(g.user, 'CREAR_PEDIDO', 'Order', result.id, { numero: result.number, items: d.items.length })
     if (result.credit?.warning) await audit(g.user, 'VENTA_CON_RIESGO_CREDITO', 'Order', result.id, { numero: result.number, saldo: result.credit.balance, cupo: result.credit.limit, vencido: result.credit.overdueAmount })
     await alertReorder(result.items.map((i) => i.productId))
+    await notifyNewOrder({ number: result.number, units: result.items.reduce((s, i) => s + i.quantity, 0) }, g.user.id)
     return NextResponse.json({ message: `Pedido ${result.number} creado y stock reservado en ${result.warehouse}.` }, { status: 201 })
   } catch (e) {
     if (e instanceof CreditWarning) return NextResponse.json(creditResponseBody(e), { status: 409 })

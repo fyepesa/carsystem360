@@ -48,3 +48,14 @@ export async function orderInScope(user: CurrentUser, orderId: string) {
 export function requestScope(user: CurrentUser): Prisma.CustomerRequestWhereInput {
   return isAdvisorScoped(user) ? { OR: [{ responsibleCode: user.employeeCode ?? '__sin_codigo__' }, { responsibleCode: null }] } : {}
 }
+
+/** Cotizaciones visibles: el asesor las suyas y las automáticas que aún no tienen asesor (para poder cerrarlas). */
+export function quoteScope(user: CurrentUser): Prisma.QuotationWhereInput {
+  if (can(user, 'quotes.view_all') || !isAdvisorScoped(user)) return { deletedAt: null }
+  return { deletedAt: null, OR: [{ advisorCode: user.employeeCode ?? '__sin_codigo__' }, { advisorCode: null, sourceFile: 'auto' }] }
+}
+
+/** Interacciones visibles: el asesor las suyas y las abiertas sin asesor. */
+export function interactionScope(user: CurrentUser): Prisma.InteractionWhereInput {
+  return isAdvisorScoped(user) ? { OR: [{ advisorCode: user.employeeCode ?? '__sin_codigo__' }, { advisorCode: null, status: 'ABIERTA' }] } : {}
+}
