@@ -3,6 +3,7 @@ import { prisma } from '@/lib/db'
 import { formatDate, formatInt } from '@/lib/format'
 import { warehouseOptions, type WarehouseOption } from '@/lib/bodegas'
 import { ActionDialog } from '@/components/admin/action-dialog'
+import { ResolveDifference } from '@/components/admin/resolve-dialogs'
 import { LineItemsDialog, type LineProduct } from '@/components/admin/line-items-dialog'
 import { DataTable, Pill, type PillTone } from '@/components/admin/module-ui'
 
@@ -79,17 +80,7 @@ export async function ConteosTab({ canCount, canApprove, warehouses, products, w
                     fields={[{ name: 'note', label: 'Hallazgos o pasos de la investigación', type: 'textarea', required: true, full: true }]} submitLabel="Marcar en investigación" />
                 )}
                 {canApprove && open && (
-                  <ActionDialog label="Resolver" title={`Resolver diferencia de ${l.product.sku}`}
-                    description={`Diferencia ${l.difference > 0 ? '+' : ''}${l.difference} u. en ${l.count.warehouse?.name ?? mainName}${value != null ? ` (≈ ${Math.round(value).toLocaleString('es-CO')} COP a costo promedio)` : ''}. "Ajuste autorizado" aplica esa diferencia al stock de la bodega; "Justificada" la cierra sin tocar el stock.`}
-                    endpoint={`/api/inventario/conteo/${l.id}`} method="PATCH" fixed={{ action: 'resolver' }} icon="check" size="sm"
-                    fields={[
-                      { name: 'decision', label: 'Decisión', type: 'select', required: true, full: true, options: [
-                        { value: 'JUSTIFICADA', label: 'Justificada — no ajustar el stock' },
-                        { value: 'AJUSTE_AUTORIZADO', label: `Autorizar ajuste de ${l.difference > 0 ? '+' : ''}${l.difference} u.` },
-                      ] },
-                      { name: 'note', label: 'Justificación', type: 'textarea', required: true, full: true },
-                    ]}
-                    submitLabel="Confirmar decisión" />
+                  <ResolveDifference id={l.id} sku={l.product.sku} difference={l.difference} warehouse={l.count.warehouse?.name ?? mainName} value={value} />
                 )}
                 {!(canCount && l.status === 'PENDIENTE_INVESTIGACION') && !(canApprove && open) && (
                   <span className="text-xs text-muted-foreground">{open ? 'Sin acción para su rol' : 'Cerrada'}</span>

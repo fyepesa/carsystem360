@@ -9,6 +9,7 @@ import { discountFromTitle, followUpUsers } from '@/lib/seguimiento'
 import { LOSS_REASONS, QUOTATION_CHANNELS, QUOTATION_STATUS_OPTIONS, opts } from '@/lib/catalogs'
 import { ActionDialog } from '@/components/admin/action-dialog'
 import { followUpFields } from '@/components/admin/clientes/campos'
+import { ResolveDiscount } from '@/components/admin/resolve-dialogs'
 import { DetailDialog } from '@/components/admin/detail-dialog'
 import { FilterBar } from '@/components/admin/filter-bar'
 import { LineItemsDialog } from '@/components/admin/line-items-dialog'
@@ -154,12 +155,7 @@ export default async function CotizacionesPage({ searchParams }: { searchParams:
                       ]} />
                   )}
                   {canApprove && asked && (
-                    <ActionDialog label="Resolver descuento" title={`Descuento de ${asked} % en ${q.number}`} description={`${request?.createdBy?.name ?? 'El asesor'}: ${request?.description ?? 'sin motivo'}. Se aplica a todas las líneas y no puede dejar el margen por debajo del mínimo.`} endpoint={`/api/cotizaciones/${q.id}/descuento`} method="PATCH" icon="check" size="sm" submitLabel="Guardar decisión"
-                      fields={[
-                        { name: 'decision', label: 'Decisión', type: 'select', required: true, options: [{ value: 'APROBAR', label: 'Aprobar' }, { value: 'RECHAZAR', label: 'Rechazar' }] },
-                        { name: 'descuento', label: 'Descuento que aprueba (%)', type: 'number', defaultValue: String(asked) },
-                        { name: 'nota', label: 'Nota para el asesor (obligatoria si rechaza)', type: 'textarea' },
-                      ]} />
+                    <ResolveDiscount id={q.id} number={q.number} asked={asked} requester={request?.createdBy?.name ?? 'El asesor'} reason={request?.description ?? null} />
                   )}
                   {canEdit && open && !asked && (seeAll || q.advisorCode) && (
                     <ActionDialog label={canApprove ? 'Descuento' : 'Pedir descuento'} title={`${canApprove ? 'Aplicar' : 'Pedir'} descuento en ${q.number}`} description={canApprove ? 'Se aplica a todas las líneas y no puede dejar el margen por debajo del mínimo.' : 'Coordinación o Gerencia lo aprueba o lo rechaza, y usted recibe el aviso.'} endpoint={`/api/cotizaciones/${q.id}/descuento`} variant="outline" size="sm" submitLabel={canApprove ? 'Aplicar descuento' : 'Enviar solicitud'}

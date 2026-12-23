@@ -217,3 +217,41 @@ test('Bodega recibe una compra por partes; el mensajero entrega y Bodega registr
   await bodega.goto('/admin/pedidos/alistamiento')
   await expect(bodega.getByRole('heading', { name: 'Lista de alistamiento' })).toBeVisible()
 })
+
+test('Gerencia fija metas y exporta; el asesor ve la suya; Marketing programa una publicación', async ({ browser }) => {
+  const gerencia = await enter(browser, 'gerencia')
+  await gerencia.getByRole('link', { name: /^Aprobaciones/ }).click()
+  await expect(gerencia.getByRole('heading', { name: 'Aprobaciones', exact: true })).toBeVisible()
+  await gerencia.goto('/admin/dashboard')
+  const download = gerencia.waitForEvent('download')
+  await gerencia.getByRole('link', { name: 'Descargar CSV' }).click()
+  expect((await download).suggestedFilename()).toMatch(/^tablero-\d{4}-\d{2}-\d{2}\.csv$/)
+
+  const advisor = await db.user.findFirstOrThrow({ where: { email: 'asesor@carsystem.com' } })
+  await gerencia.goto('/admin/bi?vista=metas')
+  await gerencia.getByRole('button', { name: 'Fijar metas' }).click()
+  await gerencia.locator(`#f-meta_${advisor.employeeCode}`).fill('900000000')
+  await gerencia.getByRole('dialog').getByRole('button', { name: 'Guardar metas' }).click()
+  await expect(gerencia.locator('tr', { hasText: advisor.name ?? '' }).getByText(/900\.000\.000/)).toBeVisible()
+
+  const asesor = await enter(browser, 'asesor')
+  await expect(asesor.getByRole('region', { name: 'Mi meta del mes' }).getByText(/Faltan/)).toBeVisible()
+
+  const marketing = await enter(browser, 'marketing')
+  await marketing.goto('/admin/marketing?vista=publicaciones')
+  const topic = `Frenos ${Date.now()}`
+  await marketing.getByRole('button', { name: 'Programar publicación' }).click()
+  const dialog = marketing.getByRole('dialog')
+  await dialog.getByLabel('Red').selectOption('Instagram')
+  await dialog.getByLabel('Formato').selectOption('Reel')
+  await dialog.getByLabel('Tema').fill(topic)
+  await dialog.getByLabel('Texto').fill('Revise sus frenos antes de viajar.')
+  await dialog.getByRole('button', { name: 'Agregar al calendario' }).click()
+  await expect(marketing.locator('tr', { hasText: topic })).toBeVisible()
+
+  await marketing.goto('/admin/marketing')
+  await marketing.locator('tr').getByRole('button', { name: 'Editar' }).first().click()
+  await marketing.getByRole('dialog').getByLabel('Alcance').fill('4321')
+  await marketing.getByRole('dialog').getByRole('button', { name: 'Guardar campaña' }).click()
+  await expect.poll(() => db.campaign.count({ where: { reach: 4321 } })).toBe(1)
+})

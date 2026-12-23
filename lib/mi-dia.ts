@@ -4,7 +4,10 @@ import type { Prisma } from '@prisma/client'
 import type { CurrentUser } from '@/lib/authz'
 import { basePrisma } from '@/lib/plataforma/tenancy'
 import { prisma } from '@/lib/db'
+import { currentMonth, monthName } from '@/lib/meses'
+import { teamGoals } from '@/lib/metas'
 import { can } from '@/lib/rbac'
+import { APPROVALS_HREF, OPEN_DIFFERENCE_WHERE } from '@/lib/aprobaciones'
 import { formatCOP, formatDate } from '@/lib/format'
 import { colombiaDayRange, colombiaToday } from '@/lib/logistics'
 import { loadCampaigns } from '@/lib/marketing'
@@ -40,13 +43,13 @@ export async function buildMyDay(user: CurrentUser, now = new Date()): Promise<M
   const today = colombiaDayRange(colombiaToday())
 
   // ───────────── Cotizaciones ─────────────
-  const quoteTask = (key: string, title: string, hint: string, tone: MyDayTone, filter: keyof typeof QUOTE_FILTERS) => {
+  const quoteTask = (key: string, title: string, hint: string, tone: MyDayTone, filter: keyof typeof QUOTE_FILTERS, href = `/admin/cotizaciones?filtro=${filter}`) => {
     const where: Prisma.QuotationWhereInput = { AND: [quoteScope(user), QUOTE_FILTERS[filter].where(now)] }
     return Promise.all([
       prisma.quotation.count({ where }),
       prisma.quotation.findMany({ where, orderBy: { validUntil: 'asc' }, take: TOP, select: { id: true, number: true, total: true, validUntil: true, customer: { select: { name: true } } } }),
     ]).then(([count, rows]): MyDayTask => ({
-      key, title, hint, tone, count, href: `/admin/cotizaciones?filtro=${filter}`,
+      key, title, hint, tone, count, href,
       items: rows.map((q) => ({ id: q.id, label: `${q.number} · ${q.customer?.name ?? 'Mostrador'}`, detail: `${formatCOP(Number(q.total))}${q.validUntil ? ` · vence ${formatDate(q.validUntil)}` : ''}` })),
     }))
   }
@@ -56,7 +59,7 @@ export async function buildMyDay(user: CurrentUser, now = new Date()): Promise<M
     jobs.push(quoteTask('quotes_due', 'Cotizaciones que vencen en 3 días', 'Llame al cliente antes de que pierdan vigencia.', 'orange', 'por_vencer'))
   }
 
-  if (can(user, 'quotes.approve_discount')) jobs.push(quoteTask('discounts', 'Descuentos por aprobar', 'El asesor espera su respuesta para cerrar la venta.', 'red', 'descuentos'))
+  if (can(user, 'quotes.approve_discount')) jobs.push(quoteTask('discounts', 'Descuentos por aprobar', 'El asesor espera su respuesta para cerrar la venta.', 'red', 'descuentos', APPROVALS_HREF))
 
   // ───────────── Seguimientos a su cargo ─────────────
   if (can(user, 'crm.edit')) {
@@ -133,12 +136,12 @@ export async function buildMyDay(user: CurrentUser, now = new Date()): Promise<M
 
   // ───────────── Inventario y compras ─────────────
   if (can(user, 'inventory.count') || can(user, 'inventory.adjust_approve')) {
-    const where: Prisma.InventoryCountLineWhereInput = { status: { in: ['PENDIENTE_INVESTIGACION', 'EN_INVESTIGACION'] } }
+    const where = OPEN_DIFFERENCE_WHERE
     jobs.push(Promise.all([
       prisma.inventoryCountLine.count({ where }),
       prisma.inventoryCountLine.findMany({ where, orderBy: { difference: 'asc' }, take: TOP, select: { id: true, difference: true, product: { select: { sku: true, name: true } } } }),
     ]).then(([count, rows]): MyDayTask => ({
-      key: 'count', title: 'Diferencias de inventario sin resolver', tone: 'orange', count, href: '/admin/inventario?vista=conteos',
+      key: 'count', title: 'Diferencias de inventario sin resolver', tone: 'orange', count, href: can(user, 'inventory.adjust_approve') ? APPROVALS_HREF : '/admin/inventario?vista=conteos',
       hint: can(user, 'inventory.adjust_approve') ? 'Autorice el ajuste o pida justificación.' : 'Investigue la causa y documente el resultado.',
       items: rows.map((l) => ({ id: l.id, label: `${l.product.sku} · ${l.product.name}`, detail: `Diferencia ${l.difference}` })),
     })))
@@ -180,6 +183,30 @@ export async function buildMyDay(user: CurrentUser, now = new Date()): Promise<M
       key: 'campaigns_ending', title: 'Campañas que terminan en 7 días', hint: 'Decida si las renueva o prepara la siguiente.', tone: 'electric', count, href: '/admin/marketing',
       items: rows.map((c) => ({ id: c.id, label: `${c.code} · ${c.name}`, detail: `Termina ${formatDate(c.endDate)}` })),
     })))
+  }
+
+  // ───────────── Metas y publicaciones ─────────────
+  if (can(user, 'kpi.goals')) {
+    const month = currentMonth()
+    jobs.push(teamGoals(month).then(({ rows }): MyDayTask => {
+      const missing = rows.filter((r) => r.active && !r.goal)
+      return {
+        key: 'goals', title: 'Asesores sin meta este mes', hint: `Fije la meta de ventas de ${monthName(month)}.`, tone: 'electric', count: missing.length, href: '/admin/bi?vista=metas',
+        items: missing.slice(0, TOP).map((r) => ({ id: r.code, label: r.name, detail: `Ventas del mes ${formatCOP(r.sales)}` })),
+      }
+    }))
+  }
+  if (can(user, 'marketing.manage')) {
+    const postTask = (key: string, title: string, hint: string, tone: MyDayTone, where: Prisma.PublicationWhereInput) =>
+      Promise.all([
+        prisma.publication.count({ where }),
+        prisma.publication.findMany({ where, orderBy: { date: 'asc' }, take: TOP, select: { id: true, date: true, network: true, format: true, topic: true } }),
+      ]).then(([count, rows]): MyDayTask => ({
+        key, title, hint, tone, count, href: `/admin/marketing?vista=publicaciones${rows[0] ? `&mes=${colombiaDay(rows[0].date).slice(0, 7)}` : ''}`,
+        items: rows.map((p) => ({ id: p.id, label: p.topic, detail: `${p.network} · ${p.format} · ${formatDate(p.date)}` })),
+      }))
+    jobs.push(postTask('posts_week', 'Publicaciones de los próximos 7 días', 'Revise el texto y la pieza antes de la fecha.', 'electric', { date: { gte: today.from, lt: new Date(today.from.getTime() + 7 * DAY) } }))
+    jobs.push(postTask('posts_results', 'Publicaciones sin resultados', 'Registre el alcance y las interacciones que muestra la red.', 'orange', { date: { gte: new Date(today.from.getTime() - 30 * DAY), lt: today.from }, reach: null }))
   }
 
   // ───────────── Administración ─────────────

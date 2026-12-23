@@ -31,6 +31,10 @@ export const PRIORITIES = [
 export const CAMPAIGN_CHANNELS = ['Instagram', 'Instagram y Facebook', 'Google', 'WhatsApp (lista de difusión)'] as const;
 export const CAMPAIGN_TYPES = ['Pauta', 'Orgánico', 'Difusión', 'Perfil local'] as const;
 
+// Publicaciones (publicaciones.csv trae Instagram y Facebook; se agregan las demás redes habituales).
+export const POST_NETWORKS = ['Instagram', 'Facebook', 'WhatsApp', 'TikTok', 'YouTube', 'LinkedIn', 'Perfil de Google'] as const;
+export const POST_FORMATS = ['Imagen', 'Carrusel', 'Reel', 'Historia', 'Video', 'Texto'] as const;
+
 // Inventario: movimientos manuales permitidos a bodega (los ajustes solo salen de una diferencia autorizada).
 export const MANUAL_MOVEMENTS = [
   { value: 'ENTRADA', label: 'Entrada (compra o recepción)' },

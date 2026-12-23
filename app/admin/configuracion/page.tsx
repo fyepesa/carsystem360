@@ -2,6 +2,7 @@ import type { Metadata } from 'next'
 import Link from 'next/link'
 import { requireStaff } from '@/lib/authz'
 import { prisma } from '@/lib/db'
+import { ADVISOR_GOAL_PREFIX } from '@/lib/metas'
 import { hasPermission, can } from '@/lib/rbac'
 import { formatDateTime, formatInt } from '@/lib/format'
 import { SETTING_RULES } from '@/lib/settings'
@@ -74,7 +75,7 @@ export default async function ConfiguracionPage({ searchParams }: { searchParams
   let failed = false
   if (tab === 'parametros') try {
     const [s, l, e, b] = await Promise.all([
-      prisma.systemSetting.findMany({ where: { NOT: { key: { startsWith: 'rbac.' } } }, orderBy: { key: 'asc' } }),
+      prisma.systemSetting.findMany({ where: { NOT: [{ key: { startsWith: 'rbac.' } }, { key: { startsWith: ADVISOR_GOAL_PREFIX } }] }, orderBy: { key: 'asc' } }),
       canAudit
         ? prisma.auditLog.findMany({
             where: entityFilter ? { entity: entityFilter } : undefined,

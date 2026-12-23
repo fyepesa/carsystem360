@@ -1,11 +1,13 @@
 import type { Metadata } from 'next'
 import Link from 'next/link'
 import { requireStaff } from '@/lib/authz'
-import { hasPermission, can } from '@/lib/rbac'
+import { can } from '@/lib/rbac'
 import { CAMPAIGN_CHANNELS, CAMPAIGN_TYPES, opts } from '@/lib/catalogs'
 import { ActionDialog } from '@/components/admin/action-dialog'
 import { ModuleHeader, RoleActions } from '@/components/admin/module-ui'
 import { CampaignsTab } from '@/components/admin/marketing/campaigns-tab'
+import { PostsTab } from '@/components/admin/marketing/posts-tab'
+import { currentMonth, isMonth } from '@/lib/meses'
 import { RfmTab } from '@/components/admin/marketing/rfm-tab'
 import { OffersTab } from '@/components/admin/marketing/offers-tab'
 import { RemindersTab } from '@/components/admin/marketing/reminders-tab'
@@ -18,6 +20,7 @@ export const metadata: Metadata = { title: 'Marketing y Campañas' }
 
 const TABS = [
   { id: 'campanas', label: 'Campañas y ROAS' },
+  { id: 'publicaciones', label: 'Publicaciones' },
   { id: 'rfm', label: 'Cartera RFM' },
   { id: 'ofertas', label: 'Precios y oferta' },
   { id: 'recordatorios', label: 'Recordatorios A/B' },
@@ -26,12 +29,12 @@ const TABS = [
 ] as const
 type TabId = (typeof TABS)[number]['id']
 
-export default async function MarketingPage({ searchParams }: { searchParams: Promise<{ vista?: string }> }) {
+export default async function MarketingPage({ searchParams }: { searchParams: Promise<{ vista?: string; mes?: string }> }) {
   const user = await requireStaff('marketing.view', '/admin/marketing')
   const canManage = can(user, 'marketing.manage')
   const canRfm = can(user, 'marketing.rfm')
   const canPromo = can(user, 'pricing.promotions')
-  const { vista } = await searchParams
+  const { vista, mes } = await searchParams
   const visible = TABS.filter((t) => t.id !== 'rfm' || canRfm)
   const tab: TabId = (visible.find((t) => t.id === vista)?.id ?? 'campanas') as TabId
 
@@ -40,7 +43,7 @@ export default async function MarketingPage({ searchParams }: { searchParams: Pr
       <ModuleHeader
         icon="Megaphone"
         title="Marketing y Campañas"
-        description="Campañas con su retorno, cartera de clientes, precios por segmento, recordatorios de seguimiento, e-mail marketing y contenidos de la IA."
+        description="Campañas con su retorno, calendario de publicaciones, cartera de clientes, precios por segmento, recordatorios de seguimiento, e-mail marketing y contenidos de la IA."
         actions={
           canManage && tab === 'campanas' ? (
             <ActionDialog
@@ -81,7 +84,7 @@ export default async function MarketingPage({ searchParams }: { searchParams: Pr
       <RoleActions
         items={[
           { label: 'Consultar campañas', allowed: true },
-          { label: 'Registrar campañas, umbral y recordatorios', allowed: canManage },
+          { label: 'Gestionar campañas, publicaciones, umbral y recordatorios', allowed: canManage },
           { label: 'Enviar e-mail marketing y registrar autorizaciones', allowed: canManage },
           { label: 'Cambiar descuentos y oferta', allowed: canPromo },
           { label: 'Ver cartera RFM', allowed: canRfm },
@@ -89,6 +92,7 @@ export default async function MarketingPage({ searchParams }: { searchParams: Pr
       />
 
       {tab === 'campanas' && <CampaignsTab canManage={canManage} />}
+      {tab === 'publicaciones' && <PostsTab month={isMonth(mes) ? mes : currentMonth()} canManage={canManage} />}
       {tab === 'rfm' && canRfm && <RfmTab />}
       {tab === 'ofertas' && <OffersTab canEdit={canPromo} />}
       {tab === 'recordatorios' && <RemindersTab canManage={canManage} />}
