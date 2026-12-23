@@ -255,3 +255,52 @@ test('Gerencia fija metas y exporta; el asesor ve la suya; Marketing programa un
   await marketing.getByRole('dialog').getByRole('button', { name: 'Guardar campaña' }).click()
   await expect.poll(() => db.campaign.count({ where: { reach: 4321 } })).toBe(1)
 })
+
+test('el Administrador edita un usuario y le da un enlace de contraseña; la persona entra y la cambia', async ({ browser }) => {
+  const email = `persona-${Date.now()}@cs360.test`
+  const persona = await db.user.create({ data: { email, name: 'Persona Nueva', roleCode: 'BODEGA' } })
+  const admin = await enter(browser, 'admin')
+  await admin.goto(`/admin/usuarios?q=${encodeURIComponent(email)}`)
+  const row = admin.locator('tr', { hasText: email })
+  await row.getByRole('button', { name: 'Editar' }).click()
+  const edit = admin.getByRole('dialog')
+  await edit.getByLabel(/^Rol/).selectOption('LOGISTICA')
+  await edit.getByRole('button', { name: 'Guardar' }).click()
+  await expect(row.getByText('Logística', { exact: true })).toBeVisible()
+  await row.getByRole('button', { name: 'Contraseña' }).click()
+  await admin.getByRole('dialog').getByRole('button', { name: 'Generar enlace' }).click()
+  const link = await admin.getByLabel('Enlace para definir la contraseña').inputValue()
+
+  // La persona define su contraseña con el enlace, entra y luego la cambia desde su perfil.
+  const primera = `primera-${Date.now()}`
+  const segunda = `segunda-${Date.now()}`
+  const page = await (await browser.newContext({ extraHTTPHeaders: { 'x-forwarded-for': '10.0.1.7' } })).newPage()
+  await page.goto(`/restablecer#${link.split('#')[1]}`)
+  await page.getByLabel('Contraseña nueva').fill(primera)
+  await page.getByLabel('Repita la contraseña').fill(primera)
+  await page.getByRole('button', { name: 'Guardar contraseña' }).click()
+  await expect(page.getByText('Contraseña actualizada.')).toBeVisible()
+  const login = async (password: string) => {
+    await page.getByLabel('Correo electrónico').fill(email)
+    await page.getByLabel('Contraseña', { exact: true }).fill(password)
+    await page.getByRole('button', { name: 'Iniciar sesión' }).click()
+  }
+  await login(primera)
+  await page.waitForURL(/\/admin\/dashboard/)
+  await page.getByRole('button', { name: 'Menú de perfil' }).click()
+  await page.getByRole('menuitem', { name: 'Cambiar mi contraseña' }).click()
+  await page.getByLabel('Contraseña actual').fill(primera)
+  await page.getByLabel('Contraseña nueva', { exact: true }).fill(segunda)
+  await page.getByLabel('Repita la contraseña nueva').fill(segunda)
+  await page.getByRole('button', { name: 'Cambiar contraseña' }).click()
+  await page.waitForURL(/\/login\?motivo=clave/)
+  await login(primera)
+  await expect(page.getByText(/Correo o contraseña incorrectos/)).toBeVisible()
+  await login(segunda)
+  await page.waitForURL(/\/admin\/dashboard/)
+
+  // Todo queda en la auditoría, que se filtra por persona y acción.
+  await admin.goto(`/admin/configuracion?vista=auditoria&usuario=Persona+Nueva&accion=CAMBIAR_CLAVE`)
+  await expect(admin.getByRole('heading', { name: /Bitácora de auditoría/ })).toBeVisible()
+  await expect(admin.locator('tbody tr').filter({ hasText: persona.id })).toHaveCount(1)
+})

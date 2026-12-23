@@ -2,6 +2,7 @@ import Link from 'next/link'
 import { requireCustomer } from '@/lib/authz'
 import { BrandLogo } from '@/components/brand-logo'
 import { ThemeToggle } from '@/components/theme-toggle'
+import { ChangePasswordButton } from '@/components/change-password-dialog'
 import { SignOutButton } from '@/components/sign-out-button'
 
 export const dynamic = 'force-dynamic'
@@ -18,6 +19,7 @@ export default async function PortalLayout({ children }: { children: React.React
           <div className="flex items-center gap-2">
             <span className="hidden text-sm text-white/80 sm:inline">{user.name}</span>
             <ThemeToggle className="text-white hover:bg-white/10 hover:text-white" />
+            <ChangePasswordButton />
             <SignOutButton className="bg-white/10 text-white" />
           </div>
         </div>

@@ -112,6 +112,21 @@ export function recordatorioEmail(r: { para: string; asunto: string; mensaje: st
   return { para: r.para, asunto: r.asunto, html, texto, bajaUrl: oneClickUrl(r.enlaceBaja), cliente: r.cliente }
 }
 
+// ───────────── Contraseña ─────────────
+
+export function claveEmail(c: { para: string; nombre: string; enlace: string; vigencia: string; porAdministrador: boolean }): Mensaje {
+  const motivo = c.porAdministrador
+    ? 'El administrador de su empresa generó este enlace para que defina su contraseña de CarSystem 360.'
+    : 'Recibimos una solicitud para restablecer su contraseña de CarSystem 360.'
+  const mensaje = `Hola ${c.nombre.split(' ')[0] || ''}:`.replace(' :', ':') + `\n\n${motivo} El enlace sirve una sola vez y vence en ${c.vigencia}.`
+  const cierre = 'Si no lo esperaba, ignore este correo: su contraseña actual sigue funcionando.'
+  return {
+    para: c.para, asunto: 'Defina su contraseña de CarSystem 360',
+    texto: `${mensaje}\n\nDefinir contraseña: ${c.enlace}\n\n${cierre}`,
+    html: layout(`${parrafos(mensaje)}${boton(c.enlace, 'Definir contraseña')}`, esc(cierre)),
+  }
+}
+
 // ───────────── Avisos internos ─────────────
 
 export function avisoInternoEmail(a: { para: string[]; asunto: string; mensaje: string; enlace: string; boton: string }): Mensaje {

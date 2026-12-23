@@ -7,26 +7,16 @@ import { AlertTriangle, ChevronDown, Clock, Eye, EyeOff, Info, Lock, LogIn, Mail
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { DEMO_ACCOUNTS, DEMO_PASSWORD, demoVisible } from '@/lib/demo'
 import { homeFor, isStaffRole } from '@/lib/rbac'
 
-const DEMO_ACCOUNTS: { role: string; email: string }[] = [
-  { role: 'Administrador', email: 'admin@carsystem.com' },
-  { role: 'Gerencia', email: 'gerencia@carsystem.com' },
-  { role: 'Coordinación comercial', email: 'coordinacion@carsystem.com' },
-  { role: 'Asesor comercial', email: 'asesor@carsystem.com' },
-  { role: 'Bodega', email: 'bodega@carsystem.com' },
-  { role: 'Logística', email: 'logistica@carsystem.com' },
-  { role: 'Marketing', email: 'marketing@carsystem.com' },
-  { role: 'Cliente (portal)', email: 'cliente@carsystem.com' },
-]
-// El panel de cuentas demo solo aparece si se activa explícitamente (nunca en producción con datos reales).
-const DEMO_PASSWORD = process.env.NEXT_PUBLIC_DEMO_PASSWORD ?? ''
-const SHOW_DEMO = process.env.NEXT_PUBLIC_SHOW_DEMO_ACCOUNTS === 'true' && DEMO_PASSWORD !== ''
+const SHOW_DEMO = demoVisible()
 
 const NOTICES: Record<string, { tone: 'info' | 'warn' | 'error'; icon: typeof Info; text: string }> = {
   sesion: { tone: 'warn', icon: Clock, text: 'Su sesión expiró o no ha iniciado sesión. Ingrese nuevamente para continuar.' },
   inactivo: { tone: 'error', icon: UserX, text: 'Su usuario está inactivo. Comuníquese con el administrador del sistema.' },
   salida: { tone: 'info', icon: Info, text: 'Cerró sesión correctamente.' },
+  clave: { tone: 'info', icon: Info, text: 'Contraseña actualizada. Ingrese con la nueva contraseña.' },
 }
 
 function errorMessage(code?: string | null): string {
@@ -125,7 +115,10 @@ export function LoginForm({ motivo, callbackUrl, errorCode }: { motivo: string; 
           </div>
         </div>
         <div className="space-y-1.5">
-          <Label htmlFor="password">Contraseña</Label>
+          <div className="flex items-center justify-between gap-3">
+            <Label htmlFor="password">Contraseña</Label>
+            <Link href="/recuperar" className="text-xs font-semibold text-electric hover:underline">¿Olvidó su contraseña?</Link>
+          </div>
           <div className="relative">
             <Lock className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
             <Input

@@ -7,6 +7,8 @@ declare module 'next-auth' {
       id: string;
       role?: string;
     companyId?: string;
+    /** Huella de la contraseña con la que se inició la sesión (lib/clave.ts). */
+    stamp?: string;
       // Add custom fields here
     } & DefaultSession['user']; // includes name, email, image
   }
@@ -15,6 +17,8 @@ declare module 'next-auth' {
     id: string;
     role?: string;
     companyId?: string;
+    /** Huella de la contraseña con la que se inició la sesión (lib/clave.ts). */
+    stamp?: string;
     // Mirror any fields added to Session['user'] above
   }
 }
@@ -24,5 +28,7 @@ declare module 'next-auth/jwt' {
     id: string;
     role?: string;
     companyId?: string;
+    /** Huella de la contraseña con la que se inició la sesión (lib/clave.ts). */
+    stamp?: string;
   }
 }

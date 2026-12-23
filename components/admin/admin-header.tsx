@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { signOut } from 'next-auth/react'
-import { Bell, CheckCheck, ChevronRight, Home, LayoutDashboard, LogOut, Menu, Search } from 'lucide-react'
+import { Bell, CheckCheck, ChevronRight, Home, KeyRound, LayoutDashboard, LogOut, Menu, Search } from 'lucide-react'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -13,6 +13,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
+import { ChangePasswordDialog } from '@/components/change-password-dialog'
 import { ThemeToggle } from '@/components/theme-toggle'
 import { NAV_SECTIONS } from '@/lib/rbac'
 import { formatDateTime, initials } from '@/lib/format'
@@ -63,6 +64,7 @@ export function AdminHeader({
   const [query, setQuery] = useState('')
   const [items, setItems] = useState<ShellNotification[]>(notifications ?? [])
   const [unreadCount, setUnreadCount] = useState<number>(unread ?? 0)
+  const [passwordOpen, setPasswordOpen] = useState(false)
   const crumbs = buildCrumbs(pathname)
 
   useEffect(() => {
@@ -196,6 +198,9 @@ export function AdminHeader({
               <DropdownMenuItem onSelect={() => router.push('/admin/dashboard')} className="cursor-pointer">
                 <LayoutDashboard className="mr-2 h-4 w-4" /> Ir al dashboard
               </DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => setPasswordOpen(true)} className="cursor-pointer">
+                <KeyRound className="mr-2 h-4 w-4" /> Cambiar mi contraseña
+              </DropdownMenuItem>
               <DropdownMenuSeparator />
               <DropdownMenuItem
                 onSelect={() => signOut({ redirectTo: '/login?motivo=salida' })}
@@ -207,6 +212,8 @@ export function AdminHeader({
           </DropdownMenu>
         </div>
       </div>
+
+      <ChangePasswordDialog open={passwordOpen} onOpenChange={setPasswordOpen} />
 
       <nav aria-label="Migas de pan" className="px-4 pb-2.5 sm:px-6 lg:px-8">
         <ol className="flex flex-wrap items-center gap-1 text-xs text-muted-foreground">
