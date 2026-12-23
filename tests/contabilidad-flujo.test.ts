@@ -139,6 +139,17 @@ describe.skipIf(!baseUrl)('Contabilidad: flujo completo (PostgreSQL real)', () =
     await expect(L.ventas.issueCreditNote(inv.id, { concept: '2', reason: 'otra vez' }, actor)).rejects.toThrow(/aceptadas/)
   })
 
+  it('4b. Si Bodega ya recibió parte de la devolución, la nota crédito solo ingresa lo que falta', async () => {
+    const o = await order(3)
+    const inv = await L.ventas.issueInvoiceFromOrder(o.id, { paymentForm: 'CONTADO' }, actor)
+    const item = await db.orderItem.findFirstOrThrow({ where: { orderId: o.id } })
+    const before = (await db.product.findUniqueOrThrow({ where: { id: productId } })).stockOnHand
+    await db.$transaction((tx) => L.stock.returnOrder(tx, o.id, { lines: [{ id: item.id, quantity: 2, seen: 0 }], reason: 'Referencia equivocada', damaged: false }, actor))
+    await L.ventas.issueCreditNote(inv.id, { concept: '2', reason: 'Devolución', returnGoods: true }, actor)
+    expect((await db.product.findUniqueOrThrow({ where: { id: productId } })).stockOnHand).toBe(before + 3)
+    expect((await db.orderItem.findUniqueOrThrow({ where: { id: item.id } })).quantityReturned).toBe(3)
+  })
+
   it('5. Factura de proveedor: IVA descontable, retención 2,5 % y pago con egreso', async () => {
     const po = await db.purchaseOrder.create({ data: { number: 'OC-0001', supplierId, status: 'RECIBIDA', receivedAt: new Date(), items: { create: [{ productId, quantity: 20, quantityReceived: 20, unitCost: 60_000 }] } } })
     const pi = await L.cxp.createPurchaseInvoice({ supplierId, purchaseOrderId: po.id, supplierNumber: 'FV-889', issueDate: new Date(), concept: 'INVENTARIO', vatRate: 19 }, actor)
@@ -167,8 +178,8 @@ describe.skipIf(!baseUrl)('Contabilidad: flujo completo (PostgreSQL real)', () =
     // Sin saldos iniciales el activo es igual a pasivo + utilidad (no hay capital): la ecuación debe cuadrar.
     expect(fs.situacion.cuadra).toBe(true)
     const vat = await L.informes.vatSummary(from, to, '2408', '2408')
-    expect(vat.generado).toBe(38_000 + 4 * 19_000)
-    expect(vat.devoluciones).toBe(19_000)
+    expect(vat.generado).toBe(38_000 + 4 * 19_000 + 57_000)
+    expect(vat.devoluciones).toBe(19_000 + 57_000)
     expect(vat.descontable).toBe(228_000)
   })
 

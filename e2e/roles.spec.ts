@@ -145,7 +145,7 @@ test('el cliente acepta su cotización, el asesor la convierte y el cliente sigu
   await cliente.keyboard.press('Escape')
   await item.getByRole('button', { name: 'Aceptar' }).click()
   await cliente.getByRole('dialog').getByRole('button', { name: 'Aceptar cotización' }).click()
-  await expect(item.getByText('Aceptada')).toBeVisible()
+  await expect(item.getByText('Aceptada', { exact: true })).toBeVisible()
   await expect(item.getByRole('button', { name: 'Rechazar' })).toHaveCount(0)
 
   const asesor = await enter(browser, 'asesor')
@@ -168,4 +168,52 @@ test('el cliente acepta su cotización, el asesor la convierte y el cliente sigu
   const tracked = cliente.locator('li', { hasText: order.number }).filter({ has: cliente.getByRole('button', { name: 'Ver' }) })
   await expect(tracked.getByRole('list', { name: 'Avance: Confirmado' })).toBeVisible()
   await expect(tracked.getByText(/saldo/)).toBeVisible()
+})
+
+test('Bodega recibe una compra por partes; el mensajero entrega y Bodega registra una devolución', async ({ browser }) => {
+  const product = await db.product.findFirstOrThrow({ where: { active: true, stockOnHand: { gte: 5 } }, orderBy: { sku: 'asc' } })
+  const supplier = await db.supplier.findFirstOrThrow()
+  const stamp = Date.now()
+  await db.purchaseOrder.create({ data: { number: `OC-E2E-${stamp}`, supplierId: supplier.id, status: 'ENVIADA', items: { create: { productId: product.id, quantity: 10, unitCost: product.cost ?? 10_000 } } } })
+  const order = await db.order.create({
+    data: {
+      number: `PED-E2E-${stamp}`, date: new Date(), status: 'DESPACHADO', total: 200_000,
+      items: { create: { productId: product.id, description: product.name, quantity: 2, unitPrice: 100_000, lineTotal: 200_000 } },
+      deliveries: { create: { scheduledFor: new Date(), address: 'Calle 30 # 65-20', city: 'Medellín' } },
+    },
+  })
+
+  const bodega = await enter(browser, 'bodega')
+  await bodega.goto('/admin/compras')
+  const po = bodega.locator('tr', { hasText: `OC-E2E-${stamp}` })
+  await po.getByRole('button', { name: 'Recibir' }).click()
+  let dialog = bodega.getByRole('dialog')
+  await dialog.getByLabel(new RegExp(product.sku)).fill('4')
+  await dialog.getByRole('button', { name: 'Confirmar recepción' }).click()
+  await expect(po.getByText('Recibida en parte')).toBeVisible()
+  await expect(po.getByText('4 / 10')).toBeVisible()
+
+  const logistica = await enter(browser, 'logistica')
+  await logistica.setViewportSize({ width: 390, height: 844 })
+  await logistica.goto('/admin/logistica?vista=reparto')
+  const stop = logistica.locator('li', { hasText: order.number })
+  await expect(stop.getByRole('link', { name: 'Cómo llegar' })).toHaveAttribute('href', /google\.com\/maps/)
+  await stop.getByRole('button', { name: 'Entregada' }).click()
+  await stop.getByLabel('Quién recibe').fill('Portería')
+  await stop.getByRole('button', { name: 'Confirmar entrega' }).click()
+  await expect(logistica.getByText(/Recibió: Portería/)).toBeVisible()
+
+  await bodega.goto('/admin/pedidos')
+  const row = bodega.locator('tr', { hasText: order.number })
+  await row.getByRole('button', { name: 'Devolución' }).click()
+  dialog = bodega.getByRole('dialog')
+  await dialog.getByLabel(new RegExp(product.sku)).fill('2')
+  await dialog.getByLabel('Estado del producto').selectOption('BUENO')
+  await dialog.getByLabel('Motivo').fill('Referencia equivocada')
+  await dialog.getByRole('button', { name: 'Registrar devolución' }).click()
+  await expect(row.getByText('Devuelto')).toBeVisible()
+  await expect.poll(async () => (await db.product.findUniqueOrThrow({ where: { id: product.id } })).stockOnHand).toBe(product.stockOnHand + 6)
+
+  await bodega.goto('/admin/pedidos/alistamiento')
+  await expect(bodega.getByRole('heading', { name: 'Lista de alistamiento' })).toBeVisible()
 })

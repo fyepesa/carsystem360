@@ -20,7 +20,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
       select: {
         date: true, status: true, subtotal: true, discount: true, tax: true, total: true, paidAmount: true, isHistorical: true, deliveryAddress: true,
         quotation: { select: { number: true } },
-        items: { orderBy: { createdAt: 'asc' }, select: { id: true, description: true, quantity: true, unitPrice: true, lineTotal: true, product: { select: { sku: true } } } },
+        items: { orderBy: { createdAt: 'asc' }, select: { id: true, description: true, quantity: true, quantityReturned: true, unitPrice: true, lineTotal: true, product: { select: { sku: true } } } },
         history: { orderBy: { createdAt: 'asc' }, select: { toStatus: true, createdAt: true } },
         payments: { orderBy: { paidAt: 'asc' }, select: { amount: true, method: true, paidAt: true } },
         deliveries: { orderBy: { createdAt: 'asc' }, select: { status: true, scheduledFor: true, windowStart: true, windowEnd: true, deliveredAt: true, receivedBy: true } },
@@ -38,7 +38,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
         ...(owes ? [{ label: 'Pagado', value: formatCOP(Number(o.paidAmount)) }, { label: 'Saldo pendiente', value: formatCOP(Math.max(0, Number(o.total) - Number(o.paidAmount))) }] : []),
       ],
       columns: ['Referencia', 'Producto', 'Cantidad', 'Precio', 'Total'],
-      lines: o.items.map((i) => ({ id: i.id, cells: [i.product.sku, i.description, String(i.quantity), formatCOP(Number(i.unitPrice)), formatCOP(Number(i.lineTotal))] })),
+      lines: o.items.map((i) => ({ id: i.id, cells: [i.product.sku, i.description, `${i.quantity}${i.quantityReturned ? ` (${i.quantityReturned} devuelta${i.quantityReturned === 1 ? '' : 's'})` : ''}`, formatCOP(Number(i.unitPrice)), formatCOP(Number(i.lineTotal))] })),
       sections: [
         {
           title: 'Entrega',

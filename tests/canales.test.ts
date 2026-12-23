@@ -1,12 +1,15 @@
 // Canales de venta (Shopify y WooCommerce): reglas puras y flujo completo contra un PostgreSQL desechable.
 import { createHmac } from 'node:crypto'
 import { execSync } from 'node:child_process'
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { PrismaClient } from '@prisma/client'
 import {
   decideAction, fromShopifyGraphql, fromShopifyWebhook, fromWoo, netLine, normalizeStoreUrl, publishedQty, shortError, validateOrder, verifyHmacBase64, webhookMeta,
   type ChannelOrder,
 } from '../lib/canales/reglas'
+
+// Los avisos internos importan la sesión, que aquí no existe.
+vi.mock('@/auth', () => ({ auth: async () => null }))
 
 process.env.CHANNEL_SECRETS_KEY = 'x'.repeat(32)
 
@@ -158,6 +161,8 @@ describe.skipIf(!baseUrl)('Pedidos de tiendas en línea (PostgreSQL real)', () =
     productId = (await db.product.create({ data: { sku: 'FR-001', name: 'Pastilla de freno', categoryId, price: 100_000, cost: 60_000, taxRate: 19 } })).id
     const main = await db.$transaction((tx) => mainWarehouseId(tx))
     await db.$transaction((tx) => applyStock(tx, productId, [{ warehouseId: main, onHand: 5 }]))
+    await db.role.create({ data: { code: 'BODEGA', name: 'Bodega' } })
+    await db.user.create({ data: { email: 'bodega@cs360.test', name: 'Bodega', roleCode: 'BODEGA' } })
     channelId = (await db.salesChannel.create({
       data: { code: 'CANAL-01', name: 'Tienda web', platform: 'WOOCOMMERCE', storeUrl: 'https://tienda.example.com', credentials: encrypt(JSON.stringify({ consumerKey: 'k', consumerSecret: 's' })), webhookSecret: encrypt(secret) },
     })).id
@@ -196,6 +201,8 @@ describe.skipIf(!baseUrl)('Pedidos de tiendas en línea (PostgreSQL real)', () =
     expect(order.customer?.email).toBe('luis@example.com')
     expect((await db.product.findUniqueOrThrow({ where: { id: productId } })).stockReserved).toBe(2)
 
+    expect(await db.notification.count({ where: { title: `Pedido ${order.number} por preparar` } })).toBe(1)
+
     expect((await post(wooOrder, 'd-1')).duplicate).toBe(true)
     const again = await post({ ...wooOrder }, 'd-2')
     expect((await svc.processInbox(again.inboxId!)).status).toBe('IGNORADO')
@@ -208,9 +215,12 @@ describe.skipIf(!baseUrl)('Pedidos de tiendas en línea (PostgreSQL real)', () =
     const r1 = await post(pending, 'd-3')
     const o1 = await svc.processInbox(r1.inboxId!)
     expect((await db.order.findUniqueOrThrow({ where: { id: o1.orderId! } })).status).toBe('PENDIENTE')
+    // Sin pago, Bodega todavía no recibe aviso.
+    expect(await db.notification.count()).toBe(1)
     const r2 = await post({ ...pending, status: 'processing', date_paid: '2026-12-17' }, 'd-4')
     await svc.processInbox(r2.inboxId!)
     expect(await db.order.findUniqueOrThrow({ where: { id: o1.orderId! } })).toMatchObject({ status: 'CONFIRMADO', paymentStatus: 'PAGADO' })
+    expect(await db.notification.count()).toBe(2)
     const r3 = await post({ ...pending, status: 'cancelled' }, 'd-5')
     await svc.processInbox(r3.inboxId!)
     expect((await db.order.findUniqueOrThrow({ where: { id: o1.orderId! } })).status).toBe('CANCELADO')

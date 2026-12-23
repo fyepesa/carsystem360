@@ -1,8 +1,9 @@
 import type { Metadata } from 'next'
 import Link from 'next/link'
+import { Printer } from 'lucide-react'
 import { requireStaff } from '@/lib/authz'
 import { prisma } from '@/lib/db'
-import { hasPermission, can } from '@/lib/rbac'
+import { can } from '@/lib/rbac'
 import { formatCOP, formatDate } from '@/lib/format'
 import { customerOptions, isAdvisorScoped, orderScope } from '@/lib/scope'
 import { ORDER_FILTERS, orderFilter } from '@/lib/filtros'
@@ -84,6 +85,7 @@ export default async function PedidosPage({ searchParams }: { searchParams: Prom
         isHistorical: true, channel: true, channelId: true, warehouseId: true, customer: { select: { code: true, name: true, thirdParty: { select: { id: true } } } },
         salesInvoices: { where: { kind: 'FACTURA', status: { notIn: ['ANULADA', 'RECHAZADA'] } }, select: { fullNumber: true, status: true }, take: 1 },
         quotation: { select: { number: true } }, _count: { select: { items: true } },
+        items: { orderBy: { createdAt: 'asc' }, select: { id: true, description: true, quantity: true, quantityReturned: true, product: { select: { sku: true } } } },
       },
     })
   }
@@ -135,7 +137,7 @@ export default async function PedidosPage({ searchParams }: { searchParams: Prom
         { label: 'Consultar', allowed: true },
         { label: 'Crear pedido directo', allowed: canCreate },
         { label: 'Registrar pago', allowed: canPay },
-        { label: 'Preparar y despachar', allowed: canPrepare },
+        { label: 'Preparar, despachar y recibir devoluciones', allowed: canPrepare },
         { label: 'Cancelar', allowed: canCancel },
         { label: 'Definir cupo de crédito', allowed: canCredit },
         { label: 'Facturar electrónicamente', allowed: canInvoice },
@@ -153,6 +155,11 @@ export default async function PedidosPage({ searchParams }: { searchParams: Prom
         ))}
       </nav>
       {tab === 'pedidos' && <FilterBar base="/admin/pedidos" options={filters} active={filter} />}
+      {tab === 'pedidos' && canPrepare && (
+        <Link href="/admin/pedidos/alistamiento" className="inline-flex items-center gap-2 text-sm font-medium text-electric hover:underline">
+          <Printer className="h-4 w-4" /> Imprimir la lista de alistamiento de los pedidos por despachar
+        </Link>
+      )}
       {tab === 'canales' ? (
         <CanalesTab canOperate={canChannels} canConfigure={can(user, 'channels.manage')} />
       ) : tab === 'cartera' ? (
@@ -175,6 +182,7 @@ export default async function PedidosPage({ searchParams }: { searchParams: Prom
             const balance = Math.max(0, total - paid)
             const locked = o.isHistorical
             const canDispatch = ['CONFIRMADO', 'PREPARACION'].includes(o.status)
+            const returnable = ['DESPACHADO', 'ENTREGADO', 'PARCIAL'].includes(o.status) ? o.items.filter((i) => i.quantity > i.quantityReturned) : []
             const canKill = !['DESPACHADO', 'ENTREGADO', 'CANCELADO', 'DEVUELTO'].includes(o.status)
             return {
               key: o.id,
@@ -196,6 +204,15 @@ export default async function PedidosPage({ searchParams }: { searchParams: Prom
                   {!locked && canPrepare && canDispatch && (
                     <ActionDialog label="Despachar" title={`Despachar ${o.number}`} description="Se descuenta el stock de la bodega y se consumen las reservas. Si despacha desde otra bodega, la reserva se libera en la original y la salida exige unidades disponibles en la elegida." endpoint={`/api/pedidos/${o.id}/despachar`} icon="truck" variant="outline" size="sm" submitLabel="Confirmar despacho"
                       fields={whOpts.length > 1 ? [{ name: 'warehouseId', label: 'Bodega de despacho', type: 'select', required: true, options: whOpts, defaultValue: o.warehouseId ?? mainWh, full: true }] : []} />
+                  )}
+                  {!locked && canPrepare && returnable.length > 0 && (
+                    <ActionDialog label="Devolución" title={`Devolución de ${o.number}`} description="Indique lo que regresó a bodega. No cambia el valor del pedido ni la factura: ventas recibe un aviso para resolverlo." endpoint={`/api/pedidos/${o.id}/devolucion`} icon="package" variant="outline" size="sm" submitLabel="Registrar devolución"
+                      quantities={returnable.map((i) => ({ id: i.id, label: `${i.product.sku} · ${i.description}`, detail: `Despachadas ${i.quantity}${i.quantityReturned ? ` · ya devueltas ${i.quantityReturned}` : ''}`, max: i.quantity - i.quantityReturned, seen: i.quantityReturned }))}
+                      fields={[
+                        { name: 'estado', label: 'Estado del producto', type: 'select', required: true, full: true, options: [{ value: 'BUENO', label: 'En buen estado: vuelve al stock' }, { value: 'AVERIADO', label: 'Averiado: no suma al stock' }] },
+                        ...(whOpts.length > 1 ? [{ name: 'warehouseId', label: 'Bodega que recibe', type: 'select' as const, required: true, options: whOpts, defaultValue: o.warehouseId ?? mainWh, full: true }] : []),
+                        { name: 'motivo', label: 'Motivo', type: 'textarea', required: true, placeholder: 'Ej.: referencia equivocada' },
+                      ]} />
                   )}
                   {!locked && canPay && balance > 0 && o.status !== 'CANCELADO' && (
                     <ActionDialog label="Pago" title={`Registrar pago de ${o.number}`} description={`Saldo pendiente: ${formatCOP(balance)}.`} endpoint={`/api/pedidos/${o.id}/pagos`} icon="clipboard" variant="outline" size="sm" submitLabel="Registrar pago"

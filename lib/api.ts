@@ -39,6 +39,13 @@ export const optText = (max: number) =>
     .optional()
     .transform((v) => (v ? v : undefined));
 
+/** Cantidades por línea de un documento (recepción de compra, devolución). */
+export const lineQtys = z.array(z.object({
+  id: z.string().min(1).max(40),
+  quantity: z.coerce.number({ error: 'Cantidad inválida.' }).int({ message: 'Las cantidades deben ser enteras.' }).min(0, { message: 'Las cantidades no pueden ser negativas.' }).max(100_000, { message: 'Cantidad demasiado grande.' }),
+  seen: z.coerce.number().int().min(0),
+})).min(1, { message: 'Indique las cantidades.' }).max(300)
+
 /** Campo de un formulario de edición: ausente = no se toca; vacío = se borra (null). */
 export const editText = (max: number) =>
   z.string().trim().max(max, { message: `Máximo ${max} caracteres.` }).transform((v) => v || null).optional();

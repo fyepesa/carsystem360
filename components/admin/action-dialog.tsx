@@ -24,6 +24,9 @@ export type ActionField = {
   full?: boolean
 }
 
+/** Línea de un documento con la cantidad por registrar. `seen` = lo ya registrado al abrir la página. */
+export type QuantityLine = { id: string; label: string; detail: string; max: number; seen: number; defaultValue?: number }
+
 const ICONS = { plus: Plus, check: CheckCircle2, power: Power, clipboard: ClipboardCheck, package: PackagePlus, search: Search, send: Send, truck: Truck }
 export type ActionIcon = keyof typeof ICONS
 
@@ -37,6 +40,7 @@ export function ActionDialog({
   endpoint,
   method = 'POST',
   fields,
+  quantities,
   fixed,
   sendEmpty = false,
   submitLabel = 'Guardar',
@@ -52,6 +56,8 @@ export function ActionDialog({
   endpoint: string
   method?: 'POST' | 'PATCH'
   fields: ActionField[]
+  /** Cantidad por línea del documento (recepción, devolución); se envía como `lines`. */
+  quantities?: QuantityLine[]
   fixed?: Record<string, string | boolean>
   /** Envía también los campos vacíos (formularios de edición: vacío = borrar el dato). */
   sendEmpty?: boolean
@@ -74,7 +80,7 @@ export function ActionDialog({
     e.preventDefault()
     setError('')
     const form = new FormData(e.currentTarget)
-    const payload: Record<string, string | boolean> = { ...(fixed ?? {}) }
+    const payload: Record<string, unknown> = { ...(fixed ?? {}) }
     for (const f of fields) {
       const v = String(form.get(f.name) ?? '').trim()
       if (f.required && !v) {
@@ -82,6 +88,14 @@ export function ActionDialog({
         return
       }
       if (v || sendEmpty) payload[f.name] = v
+    }
+    if (quantities) {
+      payload.lines = quantities.map((l) => ({ id: l.id, seen: l.seen, quantity: Number(form.get(`q-${l.id}`) || 0) }))
+      const over = quantities.find((l) => Number(form.get(`q-${l.id}`) || 0) > l.max)
+      if (over) {
+        setError(`${over.label}: máximo ${over.max}.`)
+        return
+      }
     }
     if (confirm) payload[confirm.campo] = true
     setLoading(true)
@@ -134,6 +148,19 @@ export function ActionDialog({
           {description && <DialogDescription>{description}</DialogDescription>}
         </DialogHeader>
         <form onSubmit={onSubmit} className="space-y-4" noValidate>
+          {quantities && (
+            <ul className="divide-y rounded-lg border">
+              {quantities.map((l) => (
+                <li key={l.id} className="flex items-center justify-between gap-3 px-3 py-2">
+                  <label htmlFor={`q-${l.id}`} className="min-w-0 text-sm">
+                    <span className="block font-medium">{l.label}</span>
+                    <span className="block text-xs text-muted-foreground">{l.detail}</span>
+                  </label>
+                  <Input id={`q-${l.id}`} name={`q-${l.id}`} type="number" inputMode="numeric" min={0} max={l.max} step={1} defaultValue={l.defaultValue ?? 0} className="w-20 shrink-0 text-right" />
+                </li>
+              ))}
+            </ul>
+          )}
           {fields.length > 0 && (
             <div className="grid gap-4 sm:grid-cols-2">
               {fields.map((f) => {

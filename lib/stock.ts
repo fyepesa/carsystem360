@@ -255,39 +255,110 @@ export async function cancelOrder(tx: Tx, orderId: string, reason: string, actor
   return { id: o.id, number: o.number }
 }
 
+/** Cantidad de una línea. `seen` = lo ya recibido o devuelto que veía quien envía: evita registrar dos veces lo mismo. */
+export type LineQty = { id: string; quantity: number; seen: number }
+
+function checkLine(line: LineQty, done: number, pending: number, sku: string) {
+  if (line.seen !== done) throw new FlowError(`Otro usuario registró movimientos de ${sku}. Actualice la página y revise las cantidades.`)
+  if (!Number.isInteger(line.quantity) || line.quantity < 0) throw new FlowError(`La cantidad de ${sku} debe ser un entero desde cero.`, 400)
+  if (line.quantity > pending) throw new FlowError(`${sku}: solo quedan ${pending} unidad(es) por registrar.`)
+}
+
+/** Líneas indicadas por id; rechaza las que no pertenecen al documento o llegan repetidas. */
+function linesById(lines: LineQty[], items: { id: string }[]) {
+  const map = new Map(lines.map((l) => [l.id, l]))
+  if (map.size !== lines.length || lines.some((l) => !items.some((i) => i.id === l.id))) throw new FlowError('Las líneas no corresponden al documento.', 400)
+  return map
+}
+
 /**
- * Recibe una orden de compra en una bodega: la marca RECIBIDA solo si estaba en borrador o enviada, ingresa
- * lo pendiente de cada línea y recalcula el costo promedio ponderado con el costo de la orden. Un doble clic
- * o dos usuarios a la vez no ingresan la mercancía dos veces.
+ * Recibe una orden de compra en una bodega y recalcula el costo promedio ponderado con el costo de la orden.
+ * Sin `lines` ingresa todo lo pendiente. Con `lines` ingresa solo lo que llegó: la orden sigue abierta por el resto,
+ * salvo que se cierre con lo recibido (`close`). Dos usuarios a la vez no ingresan la mercancía dos veces.
  */
-export async function receivePurchaseOrder(tx: Tx, purchaseOrderId: string, actor: Actor, warehouseId?: string | null) {
+export async function receivePurchaseOrder(tx: Tx, purchaseOrderId: string, actor: Actor, warehouseId?: string | null, opts: { lines?: LineQty[]; close?: boolean } = {}) {
   const po = await tx.purchaseOrder.findUnique({ where: { id: purchaseOrderId }, select: { id: true, number: true, status: true, warehouseId: true } })
   if (!po) throw new FlowError('La orden de compra no existe.', 404)
-  const claimed = await tx.purchaseOrder.updateMany({ where: { id: po.id, status: { in: ['BORRADOR', 'ENVIADA'] } }, data: { status: 'RECIBIDA', receivedAt: new Date() } })
+  // Bloquea la orden abierta hasta el fin de la transacción: otra recepción espera y lee lo ya recibido.
+  const claimed = await tx.purchaseOrder.updateMany({ where: { id: po.id, status: { in: ['BORRADOR', 'ENVIADA'] } }, data: { updatedAt: new Date() } })
   if (claimed.count === 0) {
     const now = await tx.purchaseOrder.findUnique({ where: { id: po.id }, select: { status: true } })
     throw new FlowError(`No se puede recibir una orden en estado ${now?.status ?? po.status}.`)
   }
   const wh = await resolveWarehouse(tx, warehouseId ?? po.warehouseId)
   if (po.warehouseId !== wh.id) await tx.purchaseOrder.update({ where: { id: po.id }, data: { warehouseId: wh.id } })
-  const items = await tx.purchaseOrderItem.findMany({ where: { purchaseOrderId: po.id }, select: { id: true, productId: true, quantity: true, quantityReceived: true, unitCost: true } })
+  const items = await tx.purchaseOrderItem.findMany({ where: { purchaseOrderId: po.id }, select: { id: true, productId: true, quantity: true, quantityReceived: true, unitCost: true, product: { select: { sku: true } } } })
+  const asked = opts.lines ? linesById(opts.lines, items) : null
   let units = 0
+  let missing = 0
+  let before = 0
   for (const it of [...items].sort(byProduct)) {
-    const pending = it.quantity - it.quantityReceived
-    if (pending <= 0) continue
-    const { product: p, rows } = await applyStock(tx, it.productId, [{ warehouseId: wh.id, onHand: pending }])
-    const avg = await applyAverageCost(tx, it.productId, pending, it.unitCost, p)
+    const pending = Math.max(0, it.quantity - it.quantityReceived)
+    before += it.quantityReceived
+    const line = asked?.get(it.id)
+    if (line) checkLine(line, it.quantityReceived, pending, it.product.sku)
+    const qty = asked ? (line?.quantity ?? 0) : pending
+    missing += pending - qty
+    if (qty <= 0) continue
+    const { product: p, rows } = await applyStock(tx, it.productId, [{ warehouseId: wh.id, onHand: qty }])
+    const avg = await applyAverageCost(tx, it.productId, qty, it.unitCost, p)
     await tx.inventoryMovement.create({
       data: {
-        productId: it.productId, type: 'ENTRADA', quantity: pending, onHandAfter: p.stockOnHand, reservedAfter: p.stockReserved,
+        productId: it.productId, type: 'ENTRADA', quantity: qty, onHandAfter: p.stockOnHand, reservedAfter: p.stockReserved,
         warehouseId: wh.id, warehouseOnHandAfter: rows.get(wh.id)!.onHand, unitCost: it.unitCost, avgCostAfter: avg,
         reason: `Recepción de orden de compra ${po.number} en ${wh.name}`, documentRef: po.number, purchaseOrderId: po.id, userId: actor.id || null, sourceFile: 'crm',
       },
     })
-    await tx.purchaseOrderItem.update({ where: { id: it.id }, data: { quantityReceived: it.quantity } })
-    units += pending
+    await tx.purchaseOrderItem.update({ where: { id: it.id }, data: { quantityReceived: { increment: qty } } })
+    units += qty
   }
-  return { id: po.id, number: po.number, units, warehouse: wh.name }
+  if (asked && units === 0 && !opts.close) throw new FlowError('Indique al menos una unidad recibida.', 400)
+  if (opts.close && before + units === 0) throw new FlowError('No se ha recibido nada de esta orden. Cancélela en lugar de cerrarla.')
+  const closed = missing === 0 || opts.close === true
+  if (closed) await tx.purchaseOrder.update({ where: { id: po.id }, data: { status: 'RECIBIDA', receivedAt: new Date() } })
+  return { id: po.id, number: po.number, units, missing, closed, warehouse: wh.name }
+}
+
+const RETURNABLE = ['DESPACHADO', 'ENTREGADO', 'PARCIAL'] as const
+
+/**
+ * Registra la devolución física de un pedido despachado. Lo que está en buen estado vuelve a la bodega al costo con
+ * que salió; lo averiado queda registrado en el pedido, sin sumar existencias. Cuando regresa todo, el pedido queda
+ * DEVUELTO y sus entregas abiertas se cierran. No cambia pagos ni factura: eso lo hace la nota crédito.
+ */
+export async function returnOrder(tx: Tx, orderId: string, input: { lines: LineQty[]; reason: string; damaged: boolean; warehouseId?: string | null }, actor: Actor) {
+  const o = await tx.order.findUnique({ where: { id: orderId }, select: { id: true, number: true, isHistorical: true, warehouseId: true } })
+  if (!o) throw new FlowError('El pedido no existe.', 404)
+  const claimed = await tx.order.updateMany({ where: { id: o.id, isHistorical: false, status: { in: [...RETURNABLE] } }, data: { updatedAt: new Date() } })
+  if (claimed.count === 0) throw new FlowError('Solo se registran devoluciones de pedidos despachados o entregados.')
+  const { status } = await tx.order.findUniqueOrThrow({ where: { id: o.id }, select: { status: true } })
+  const wh = await resolveWarehouse(tx, input.warehouseId ?? o.warehouseId)
+  const items = await tx.orderItem.findMany({ where: { orderId: o.id }, select: { id: true, productId: true, quantity: true, quantityReturned: true, unitCost: true, product: { select: { sku: true } } } })
+  const asked = linesById(input.lines, items)
+  const detail: string[] = []
+  let units = 0
+  let left = 0
+  for (const it of [...items].sort(byProduct)) {
+    const pending = Math.max(0, it.quantity - it.quantityReturned)
+    const line = asked.get(it.id)
+    if (line) checkLine(line, it.quantityReturned, pending, it.product.sku)
+    const qty = line?.quantity ?? 0
+    left += pending - qty
+    if (qty === 0) continue
+    if (!input.damaged) await adjustStock(tx, { productId: it.productId, warehouseId: wh.id, delta: qty, type: 'DEVOLUCION', reason: `Devolución del pedido ${o.number}: ${input.reason}`, documentRef: o.number, orderId: o.id, unitCost: it.unitCost }, actor)
+    await tx.orderItem.update({ where: { id: it.id }, data: { quantityReturned: { increment: qty } } })
+    detail.push(`${qty} × ${it.product.sku}`)
+    units += qty
+  }
+  if (units === 0) throw new FlowError('Indique al menos una unidad devuelta.', 400)
+  const full = left === 0
+  if (full) {
+    await tx.order.update({ where: { id: o.id }, data: { status: 'DEVUELTO' } })
+    await tx.delivery.updateMany({ where: { orderId: o.id, status: { in: ['PROGRAMADA', 'EN_RUTA'] } }, data: { status: 'FALLIDA', incident: 'El pedido regresó a bodega.' } })
+  }
+  const note = `Devolución${input.damaged ? ' de producto averiado (no suma al stock)' : ` a ${wh.name}`}: ${detail.join(', ')}. ${input.reason}`
+  await tx.orderStatusHistory.create({ data: { orderId: o.id, fromStatus: status, toStatus: full ? 'DEVUELTO' : status, note, userName: actor.name } })
+  return { id: o.id, number: o.number, units, full, warehouse: wh.name }
 }
 
 export type AdjustInput = {

@@ -2,7 +2,7 @@ import type { Metadata } from 'next'
 import Link from 'next/link'
 import { requireStaff } from '@/lib/authz'
 import { prisma } from '@/lib/db'
-import { hasPermission, can } from '@/lib/rbac'
+import { can } from '@/lib/rbac'
 import { formatCOP, formatDate, formatInt } from '@/lib/format'
 import { ActionDialog } from '@/components/admin/action-dialog'
 import { LineItemsDialog } from '@/components/admin/line-items-dialog'
@@ -46,7 +46,7 @@ export default async function ComprasPage({ searchParams }: { searchParams: Prom
       take: 200,
       select: {
         id: true, number: true, status: true, total: true, notes: true, createdAt: true, receivedAt: true, warehouseId: true, warehouse: { select: { name: true } },
-        supplier: { select: { name: true } }, items: { select: { quantity: true, quantityReceived: true } },
+        supplier: { select: { name: true } }, items: { select: { id: true, quantity: true, quantityReceived: true, product: { select: { sku: true, name: true } } } },
       },
     })
   }
@@ -153,10 +153,11 @@ export default async function ComprasPage({ searchParams }: { searchParams: Prom
             minWidth={960}
             empty="Aún no hay órdenes de compra registradas."
             rows={orders.map((o) => {
-              const st = STATUS[o.status] ?? { label: o.status, tone: 'muted' as PillTone }
               const qty = o.items.reduce((s, i) => s + i.quantity, 0)
               const rec = o.items.reduce((s, i) => s + i.quantityReceived, 0)
               const open = ['BORRADOR', 'ENVIADA'].includes(o.status)
+              const st = open && rec > 0 ? { label: 'Recibida en parte', tone: 'orange' as PillTone } : (STATUS[o.status] ?? { label: o.status, tone: 'muted' as PillTone })
+              const pending = o.items.filter((i) => i.quantity > i.quantityReceived)
               return {
                 key: o.id,
                 cells: [
@@ -168,10 +169,14 @@ export default async function ComprasPage({ searchParams }: { searchParams: Prom
                   <span key="t" className="whitespace-nowrap text-xs font-semibold">{formatCOP(Number(o.total))}</span>,
                   <div key="a" className="flex flex-wrap gap-2">
                     {open && canReceive && (
-                      <ActionDialog label="Recibir" title={`Recibir ${o.number}`} description={`Ingresarán ${formatInt(qty - rec)} unidad(es) como ENTRADA y se recalculará el costo promedio ponderado de cada producto con el costo de la orden.`} endpoint={`/api/compras/ordenes/${o.id}/recibir`} icon="package" variant="outline" size="sm" submitLabel="Confirmar recepción"
-                        fields={whOpts.length > 1 ? [{ name: 'warehouseId', label: 'Bodega que recibe', type: 'select', required: true, options: whOpts, defaultValue: o.warehouseId ?? mainWh, full: true }] : []} />
+                      <ActionDialog label="Recibir" title={`Recibir ${o.number}`} description="Ajuste las cantidades a lo que llegó. Entran al stock y se recalcula el costo promedio con el costo de la orden." endpoint={`/api/compras/ordenes/${o.id}/recibir`} icon="package" variant="outline" size="sm" submitLabel="Confirmar recepción"
+                        quantities={pending.map((i) => ({ id: i.id, label: `${i.product.sku} · ${i.product.name}`, detail: `Pendiente ${i.quantity - i.quantityReceived} de ${i.quantity}`, max: i.quantity - i.quantityReceived, seen: i.quantityReceived, defaultValue: i.quantity - i.quantityReceived }))}
+                        fields={[
+                          { name: 'faltante', label: 'Si falta mercancía', type: 'select', required: true, defaultValue: 'ESPERAR', full: true, options: [{ value: 'ESPERAR', label: 'Dejar la orden abierta por lo que falta' }, { value: 'CERRAR', label: 'Cerrar la orden: lo que falta no llegará' }] },
+                          ...(whOpts.length > 1 ? [{ name: 'warehouseId', label: 'Bodega que recibe', type: 'select' as const, required: true, options: whOpts, defaultValue: o.warehouseId ?? mainWh, full: true }] : []),
+                        ]} />
                     )}
-                    {open && canManage && (
+                    {open && canManage && rec === 0 && (
                       <ActionDialog label="Cancelar" title={`Cancelar ${o.number}`} endpoint={`/api/compras/ordenes/${o.id}/cancelar`} icon="power" variant="outline" size="sm" submitLabel="Cancelar orden"
                         fields={[{ name: 'reason', label: 'Motivo', type: 'textarea', required: true }]} />
                     )}

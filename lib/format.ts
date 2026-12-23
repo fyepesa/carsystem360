@@ -38,6 +38,12 @@ export function formatDateTime(value?: string | Date | null, empty = '—'): str
   return d ? DATETIME.format(d) : empty
 }
 
+const TIME = new Intl.DateTimeFormat('es-CO', { hour: '2-digit', minute: '2-digit', timeZone: TZ })
+export function formatTime(value?: string | Date | null, empty = ''): string {
+  const d = toDate(value)
+  return d ? TIME.format(d) : empty
+}
+
 export function initials(name?: string | null): string {
   const parts = (name ?? '').trim().split(/\s+/).filter(Boolean)
   const first = parts?.[0]?.[0] ?? '?'

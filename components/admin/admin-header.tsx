@@ -19,7 +19,7 @@ import { formatDateTime, initials } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import type { ShellNavItem, ShellNotification, ShellUser } from './nav-icons'
 
-const EXTRA_LABELS: Record<string, string> = { buscar: 'Búsqueda' }
+const EXTRA_LABELS: Record<string, string> = { buscar: 'Búsqueda', alistamiento: 'Lista de alistamiento' }
 
 function buildCrumbs(pathname: string): { label: string; href: string }[] {
   const crumbs: { label: string; href: string }[] = [{ label: 'Inicio', href: '/admin/dashboard' }]
