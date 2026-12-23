@@ -145,7 +145,7 @@ test('el cliente acepta su cotización, el asesor la convierte y el cliente sigu
   await cliente.keyboard.press('Escape')
   await item.getByRole('button', { name: 'Aceptar' }).click()
   await cliente.getByRole('dialog').getByRole('button', { name: 'Aceptar cotización' }).click()
-  await expect(item.getByText('Aceptada')).toBeVisible()
+  await expect(item.getByText('Aceptada', { exact: true })).toBeVisible()
   await expect(item.getByRole('button', { name: 'Rechazar' })).toHaveCount(0)
 
   const asesor = await enter(browser, 'asesor')
