@@ -15,15 +15,17 @@ async function enter(browser: Browser, role: string): Promise<Page> {
   const saved = sessions.get(role)
   if (saved) {
     const page = await (await browser.newContext({ storageState: saved })).newPage()
-    await page.goto('/admin/dashboard')
+    await page.goto(role === 'cliente' ? '/portal' : '/admin/dashboard')
     return page
   }
-  const page = await (await browser.newContext()).newPage()
+  // Cada persona entra desde su propia red: el límite por IP sigue activo, pero no se reparte entre todas las pruebas.
+  const ip = `10.0.0.${[...role].reduce((n, c) => (n + c.charCodeAt(0)) % 250, 1)}`
+  const page = await (await browser.newContext({ extraHTTPHeaders: { 'x-forwarded-for': ip } })).newPage()
   await page.goto('/login')
   await page.getByLabel('Correo electrónico').fill(`${role}@carsystem.com`)
   await page.getByLabel('Contraseña', { exact: true }).fill(PASSWORD)
   await page.getByRole('button', { name: 'Iniciar sesión' }).click()
-  await page.waitForURL(/\/admin\/dashboard/)
+  await page.waitForURL(role === 'cliente' ? /\/portal/ : /\/admin\/dashboard/)
   sessions.set(role, await page.context().storageState())
   return page
 }
@@ -123,4 +125,47 @@ test('el asesor pide un descuento y programa un seguimiento; Coordinación aprue
   await dialog.getByLabel('Resultado').fill('Acepta el nuevo precio')
   await dialog.getByRole('button', { name: 'Cerrar seguimiento' }).click()
   await expect(asesor.getByText('Resultado: Acepta el nuevo precio')).toBeVisible()
+})
+
+test('el cliente acepta su cotización, el asesor la convierte y el cliente sigue el pedido', async ({ browser }) => {
+  const seller = await db.user.findFirstOrThrow({ where: { email: 'asesor@carsystem.com' } })
+  const buyer = await db.user.findFirstOrThrow({ where: { email: 'cliente@carsystem.com' } })
+  const product = await db.product.findFirstOrThrow({ where: { active: true, stockOnHand: { gte: 5 } }, orderBy: { stockOnHand: 'desc' } })
+  const quote = await db.quotation.create({
+    data: {
+      number: `COT-CLI-${Date.now()}`, date: new Date(), channel: 'WhatsApp', customerId: buyer.customerId, advisorCode: seller.employeeCode, status: 'ENVIADA', subtotal: 100_000, total: 100_000,
+      items: { create: { productId: product.id, description: product.name, quantity: 1, unitPrice: 100_000, lineTotal: 100_000 } },
+    },
+  })
+
+  const cliente = await enter(browser, 'cliente')
+  const item = cliente.locator('li', { hasText: quote.number })
+  await item.getByRole('button', { name: 'Ver' }).click()
+  await expect(cliente.getByRole('dialog').getByText(product.sku)).toBeVisible()
+  await cliente.keyboard.press('Escape')
+  await item.getByRole('button', { name: 'Aceptar' }).click()
+  await cliente.getByRole('dialog').getByRole('button', { name: 'Aceptar cotización' }).click()
+  await expect(item.getByText('Aceptada')).toBeVisible()
+  await expect(item.getByRole('button', { name: 'Rechazar' })).toHaveCount(0)
+
+  const asesor = await enter(browser, 'asesor')
+  await asesor.getByRole('button', { name: /^Notificaciones/ }).click()
+  await expect(asesor.getByText(new RegExp(`aceptó ${quote.number}`))).toBeVisible()
+  await asesor.keyboard.press('Escape')
+  await asesor.goto('/admin/cotizaciones?filtro=aceptadas')
+  await asesor.locator('tr', { hasText: quote.number }).getByRole('button', { name: 'Convertir' }).click()
+  const convert = asesor.getByRole('dialog')
+  await convert.getByRole('button', { name: 'Convertir en pedido' }).click()
+  // El cliente de demostración puede tener cartera vencida: el asesor confirma el aviso de crédito.
+  const done = asesor.locator('[data-sonner-toast]').filter({ hasText: /Pedido .* generado/ })
+  const risk = convert.getByRole('button', { name: 'Confirmar y continuar' })
+  await expect(done.or(risk)).toBeVisible()
+  if (await risk.isVisible()) await risk.click()
+  await expect(done).toBeVisible()
+  const order = await db.order.findFirstOrThrow({ where: { quotationId: quote.id } })
+
+  await cliente.reload()
+  const tracked = cliente.locator('li', { hasText: order.number }).filter({ has: cliente.getByRole('button', { name: 'Ver' }) })
+  await expect(tracked.getByRole('list', { name: 'Avance: Confirmado' })).toBeVisible()
+  await expect(tracked.getByText(/saldo/)).toBeVisible()
 })
