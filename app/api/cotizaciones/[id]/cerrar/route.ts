@@ -7,6 +7,7 @@ import { hasPermission, can } from '@/lib/rbac'
 import { ownEmployeeCode } from '@/lib/scope'
 import { LOSS_REASONS } from '@/lib/catalogs'
 import { QuoteFlowError, convertQuotation } from '@/lib/quote-close'
+import { notifyNewOrder } from '@/lib/avisos-internos'
 import { alertReorder } from '@/lib/reorden'
 import { CreditWarning, creditResponseBody } from '@/lib/credito'
 
@@ -65,6 +66,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     await audit(g.user, 'CERRAR_COTIZACION_GANADA', 'Order', order.id, { cotizacion: q.number, pedido: order.number })
     if (order.credit?.warning) await audit(g.user, 'VENTA_CON_RIESGO_CREDITO', 'Order', order.id, { numero: order.number, saldo: order.credit.balance, cupo: order.credit.limit, vencido: order.credit.overdueAmount })
     await alertReorder(order.productIds)
+    await notifyNewOrder(order, g.user.id)
     return NextResponse.json({ message: `Venta cerrada: pedido ${order.number} generado y stock reservado.` }, { status: 201 })
   } catch (e) {
     if (e instanceof CreditWarning) return NextResponse.json(creditResponseBody(e), { status: 409 })

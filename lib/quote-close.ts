@@ -55,5 +55,5 @@ export async function convertQuotation(tx: Prisma.TransactionClient, quotationId
     throw e
   }
   await tx.quotationStatusHistory.create({ data: { quotationId: q.id, fromStatus, toStatus: 'CONVERTIDA', note: `Convertida en pedido ${order.number}`, userId: actor.id, userName: actor.name } })
-  return { id: order.id, number: order.number, productIds: order.items.map((i) => i.productId), credit }
+  return { id: order.id, number: order.number, productIds: order.items.map((i) => i.productId), units: order.items.reduce((s, i) => s + i.quantity, 0), credit }
 }

@@ -4,6 +4,7 @@ import { Prisma } from '@prisma/client'
 import type { CurrentUser } from '@/lib/authz'
 import { can } from '@/lib/rbac'
 import { prisma } from '@/lib/db'
+import { requestScope } from '@/lib/scope'
 
 const WON = Prisma.sql`q.status::text IN ('ACEPTADA','CONVERTIDA')`
 const LOST = Prisma.sql`q.status::text IN ('RECHAZADA','VENCIDA')`
@@ -29,8 +30,14 @@ function cop(n: number): string {
 }
 const pct = (n: number) => `${(n * 100).toLocaleString('es-CO', { maximumFractionDigits: 1 })} %`
 
-export async function dashboardPayload(user: CurrentUser): Promise<DashboardPayload> {
+/** Qué bloques del tablero puede ver la persona: ventas quien cotiza o analiza el negocio; inventario quien lo consulta. */
+export function dashboardScope(user: { permissions: readonly string[] }) {
+  return { commercial: can(user, 'quotes.view') || can(user, 'bi.view'), inventory: can(user, 'inventory.view'), pqr: can(user, 'pqr.view') }
+}
 
+export async function dashboardPayload(user: CurrentUser): Promise<DashboardPayload> {
+  const see = dashboardScope(user)
+  if (!see.commercial && !see.inventory) return { data_as_of: new Date().toISOString(), data: {} }
 
   // Alcance: quién no tiene visión global de cotizaciones ve solo lo suyo (asesor por código de colaborador).
   const global = can(user, 'quotes.view_all') || user.role !== 'ASESOR'
@@ -40,42 +47,42 @@ export async function dashboardPayload(user: CurrentUser): Promise<DashboardPayl
 
   const [qMonthly, oMonthly, weekly, loss, channels, advisors, response, interactions, inventory, pqrOpen, employees] =
     await Promise.all([
-      prisma.$queryRaw<{ m: string; total: number; won: number }[]>`
+      !see.commercial ? [] : prisma.$queryRaw<{ m: string; total: number; won: number }[]>`
         SELECT to_char(q.date - interval '5 hours', 'YYYY-MM') AS m, count(*)::int AS total,
                (count(*) FILTER (WHERE ${WON}))::int AS won
         FROM "Quotation" q WHERE q."deletedAt" IS NULL ${qScope} GROUP BY 1 ORDER BY 1`,
-      prisma.$queryRaw<{ m: string; n: number; v: number }[]>`
+      !see.commercial ? [] : prisma.$queryRaw<{ m: string; n: number; v: number }[]>`
         SELECT to_char(o.date - interval '5 hours', 'YYYY-MM') AS m, count(*)::int AS n, coalesce(sum(o.total), 0)::float8 AS v
         FROM "Order" o LEFT JOIN "Quotation" q ON q.id = o."quotationId"
         WHERE o.status::text NOT IN ('CANCELADO','DEVUELTO') ${qScope} GROUP BY 1 ORDER BY 1`,
-      prisma.$queryRaw<{ w: string; won: number; lost: number }[]>`
+      !see.commercial ? [] : prisma.$queryRaw<{ w: string; won: number; lost: number }[]>`
         SELECT to_char(date_trunc('week', q.date - interval '5 hours'), 'YYYY-MM-DD') AS w,
                coalesce(sum(q.total) FILTER (WHERE ${WON}), 0)::float8 AS won,
                coalesce(sum(q.total) FILTER (WHERE ${LOST}), 0)::float8 AS lost
         FROM "Quotation" q WHERE q."deletedAt" IS NULL ${qScope} GROUP BY 1 ORDER BY 1`,
-      prisma.$queryRaw<{ r: string; n: number; v: number }[]>`
+      !see.commercial ? [] : prisma.$queryRaw<{ r: string; n: number; v: number }[]>`
         SELECT coalesce(nullif(trim(q."lossReason"), ''), 'No registrado') AS r, count(*)::int AS n, coalesce(sum(q.total), 0)::float8 AS v
         FROM "Quotation" q WHERE ${LOST} AND q."deletedAt" IS NULL ${qScope} GROUP BY 1`,
-      prisma.$queryRaw<{ c: string; n: number; won: number }[]>`
+      !see.commercial ? [] : prisma.$queryRaw<{ c: string; n: number; won: number }[]>`
         SELECT coalesce(nullif(trim(q.channel), ''), 'No registrado') AS c, count(*)::int AS n, (count(*) FILTER (WHERE ${WON}))::int AS won
         FROM "Quotation" q WHERE q."deletedAt" IS NULL ${qScope} GROUP BY 1`,
-      prisma.$queryRaw<{ a: string | null; n: number; v: number }[]>`
+      !see.commercial ? [] : prisma.$queryRaw<{ a: string | null; n: number; v: number }[]>`
         SELECT q."advisorCode" AS a, count(o.id)::int AS n, coalesce(sum(o.total), 0)::float8 AS v
         FROM "Order" o LEFT JOIN "Quotation" q ON q.id = o."quotationId"
         WHERE o.status::text NOT IN ('CANCELADO','DEVUELTO') ${qScope} GROUP BY 1`,
-      prisma.$queryRaw<{ c: string; m: number; n: number }[]>`
+      !see.commercial ? [] : prisma.$queryRaw<{ c: string; m: number; n: number }[]>`
         SELECT coalesce(nullif(trim(i.channel), ''), 'No registrado') AS c, round(avg(i."firstResponseMinutes"))::int AS m, count(*)::int AS n
         FROM "Interaction" i WHERE i."firstResponseMinutes" IS NOT NULL ${iScope} GROUP BY 1`,
-      prisma.$queryRaw<{ total: number; anon: number }[]>`
+      !see.commercial ? [] : prisma.$queryRaw<{ total: number; anon: number }[]>`
         SELECT count(*)::int AS total, (count(*) FILTER (WHERE i."customerId" IS NULL))::int AS anon
         FROM "Interaction" i WHERE true ${iScope}`,
-      prisma.$queryRaw<{ sku: string; name: string; s: number; f: number; d: number; st: string }[]>`
+      !see.inventory ? [] : prisma.$queryRaw<{ sku: string; name: string; s: number; f: number; d: number; st: string }[]>`
         SELECT p.sku, p.name, l."systemQty"::int AS s, l."physicalQty"::int AS f, l.difference::int AS d, l.status::text AS st
         FROM "InventoryCountLine" l JOIN "Product" p ON p.id = l."productId"
         WHERE l."countId" = (SELECT id FROM "InventoryCount" ORDER BY "countDate" DESC NULLS LAST, "createdAt" DESC LIMIT 1)
         ORDER BY l.difference ASC`,
-      prisma.customerRequest.count({ where: { status: { notIn: ['CERRADA', 'CERRADO', 'RESUELTA'] } } }),
-      prisma.employee.findMany({ select: { code: true, label: true } }),
+      !see.pqr ? null : prisma.customerRequest.count({ where: { AND: [requestScope(user), { status: { notIn: ['CERRADA', 'CERRADO', 'RESUELTA'] } }] } }),
+      !see.commercial ? [] : prisma.employee.findMany({ select: { code: true, label: true } }),
     ])
 
   const empLabel = new Map((employees ?? []).map((e) => [e.code, e.label ?? e.code]))
@@ -112,7 +119,7 @@ export async function dashboardPayload(user: CurrentUser): Promise<DashboardPayl
     summary: [
       {
         scope: global ? 'global' : 'asesor',
-        title: `Se cerró el ${pct(ratio(wonQ, totalQ))} de ${totalQ} cotizaciones y se vendieron ${cop(sales)}; se dejaron de vender ${cop(lostValue)}.`,
+        title: !see.commercial ? `El último conteo encontró ${physUnits} unidades frente a ${sysUnits} en sistema.` : `Se cerró el ${pct(ratio(wonQ, totalQ))} de ${totalQ} cotizaciones y se vendieron ${cop(sales)}; se dejaron de vender ${cop(lostValue)}.`,
         hero: `El valor perdido (${cop(lostValue)}) supera al ganado (${cop(wonValue)}): cada semana se escapa más de lo que se cierra.`,
         funnel: `De ${inter.total} interacciones, ${inter.anon} no tienen cliente identificado; solo ${ordersN} terminaron en pedido.`,
         loss: topLoss ? `“${topLoss.r}” es el primer motivo de pérdida (${topLoss.n} de ${lossRows.reduce((s, r) => s + num(r.n), 0)} cotizaciones perdidas).` : 'No hay cotizaciones perdidas en el periodo.',
@@ -120,7 +127,9 @@ export async function dashboardPayload(user: CurrentUser): Promise<DashboardPayl
         advisors: topAdv ? `${topAdv.asesor} lidera con ${cop(topAdv.ventas)} en ${topAdv.pedidos} pedidos.` : 'Sin ventas registradas.',
         response: slowest && fastest ? `${slowest.canal} tarda en promedio ${slowest.minutos} min en la primera respuesta; ${fastest.canal}, ${fastest.minutos} min.` : 'Sin tiempos de respuesta registrados.',
         inventory: `El conteo físico encontró ${physUnits} unidades frente a ${sysUnits} en sistema (${netDiff}); ${pendingSkus} SKU siguen pendientes de investigación, sin ajuste automático.`,
-        pqr: pqrOpen,
+        commercial: Number(see.commercial),
+        inventoryVisible: Number(see.inventory),
+        ...(pqrOpen === null ? {} : { pqr: pqrOpen }),
       },
     ],
     kpis: [
@@ -164,9 +173,9 @@ export async function dashboardPayload(user: CurrentUser): Promise<DashboardPayl
         spark: inventory.map((r) => num(r.d)),
         good_when: 'up',
       },
-    ],
+    ].filter((k) => (k.metric === 'inventario' ? see.inventory : see.commercial)),
     weekly: weekly.map((r) => ({ semana: r.w, ganado: num(r.won), perdido: num(r.lost) })),
-    funnel: [
+    funnel: !see.commercial ? [] : [
       { etapa: 'Interacciones', valor: num(inter.total) },
       { etapa: 'Cotizaciones', valor: totalQ },
       { etapa: 'Ganadas', valor: wonQ },

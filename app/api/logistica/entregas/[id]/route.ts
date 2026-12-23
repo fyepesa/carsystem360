@@ -3,6 +3,7 @@ import { z } from 'zod'
 import { prisma } from '@/lib/db'
 import { apiGuard, audit } from '@/lib/authz'
 import { badRequest, optText, parseBody, serverError } from '@/lib/api'
+import { notifyOrderOwners } from '@/lib/avisos-internos'
 import { STATUS_LABEL } from '@/lib/logistics'
 import { validLatLng } from '@/lib/route-rules'
 
@@ -54,6 +55,13 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
       }
     })
     await audit(g.user, 'CAMBIAR_ESTADO_ENTREGA', 'Delivery', id, { pedido: cur.order.number, de: cur.status, a: d.status, motivo: d.incident })
+    if (d.status === 'ENTREGADA' || d.status === 'FALLIDA') {
+      const ok = d.status === 'ENTREGADA'
+      await notifyOrderOwners(cur.order.id, {
+        type: ok ? 'ENTREGA_CONFIRMADA' : 'ENTREGA_FALLIDA', title: `Pedido ${cur.order.number}: ${ok ? 'entregado' : 'entrega fallida'}`,
+        message: ok ? 'La entrega quedó confirmada.' : `Motivo: ${d.incident}. Contacte al cliente para reprogramar.`, link: '/admin/pedidos',
+      }, g.user.id)
+    }
     return NextResponse.json({ message: `Entrega del pedido ${cur.order.number}: ${STATUS_LABEL[d.status]}.` })
   } catch (e) {
     return serverError('Error actualizando entrega', e)
