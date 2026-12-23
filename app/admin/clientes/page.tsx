@@ -1,14 +1,17 @@
 import type { Metadata } from 'next'
 import Link from 'next/link'
-import type { Prisma } from '@prisma/client'
 import { requireStaff } from '@/lib/authz'
 import { prisma } from '@/lib/db'
-import { hasPermission, can } from '@/lib/rbac'
+import { can } from '@/lib/rbac'
+import { crmScope, customerOptions } from '@/lib/scope'
+import { followUpUsers } from '@/lib/seguimiento'
 import { formatDate } from '@/lib/format'
 import { ActionDialog, type ActionField } from '@/components/admin/action-dialog'
 import { DataTable, LoadError, ModuleHeader, Pill, RoleActions } from '@/components/admin/module-ui'
 import { CONSENT, CUSTOMER_CHANNELS, PAYMENT_TERMS, opts } from '@/lib/catalogs'
 import { AutorizacionesTab } from '@/components/admin/clientes/autorizaciones-tab'
+import { AgendaTab } from '@/components/admin/clientes/agenda-tab'
+import { followUpFields } from '@/components/admin/clientes/campos'
 import { ABIERTAS } from '@/lib/privacidad-rules'
 
 // Reclamos de la Ley 1581 (todo lo que no es consulta): mientras estén abiertos el cliente lleva la leyenda «reclamo en trámite».
@@ -31,26 +34,25 @@ const FIELDS: ActionField[] = [
   { name: 'specialty', label: 'Especialidad (talleres)', placeholder: 'Ej.: Frenos y suspensión', full: true },
 ]
 
-export default async function ClientesPage({ searchParams }: { searchParams: Promise<{ vista?: string; q?: string }> }) {
+export default async function ClientesPage({ searchParams }: { searchParams: Promise<{ vista?: string; q?: string; estado?: string }> }) {
   const user = await requireStaff('crm.view', '/admin/clientes')
   const canCreate = can(user, 'crm.create')
   const seeAll = can(user, 'crm.view_all')
-  const { vista, q } = await searchParams
+  const { vista, q, estado } = await searchParams
   // El registro de autorizaciones abarca a todos los clientes: solo para quien ve todos.
-  const tab = vista === 'autorizaciones' && seeAll ? 'autorizaciones' : 'clientes'
-  const code = user.employeeCode ?? '__sin_codigo__'
-  const where: Prisma.CustomerWhereInput = seeAll
-    ? { deletedAt: null }
-    : {
-        deletedAt: null,
-        OR: [{ createdById: user.id }, { quotations: { some: { advisorCode: code } } }, { interactions: { some: { advisorCode: code } } }],
-      }
+  const tab = vista === 'agenda' ? 'agenda' : vista === 'autorizaciones' && seeAll ? 'autorizaciones' : 'clientes'
+  const canEdit = can(user, 'crm.edit')
+  const canAssign = can(user, 'tasks.assign')
+  // Opciones para programar un seguimiento desde la agenda.
+  const [taskCustomers, taskUsers] = tab === 'agenda' && canEdit
+    ? await Promise.all([customerOptions(user), canAssign ? followUpUsers() : []]).catch(() => [[], []] as [{ value: string; label: string }[], { id: string; name: string }[]])
+    : [[], []]
 
   let customers: Awaited<ReturnType<typeof load>> = []
   let failed = false
   async function load() {
     return prisma.customer.findMany({
-      where,
+      where: crmScope(user),
       orderBy: { code: 'asc' },
       take: 300,
       select: {
@@ -91,26 +93,34 @@ export default async function ClientesPage({ searchParams }: { searchParams: Pro
               fields={FIELDS}
               submitLabel="Registrar cliente"
             />
+          ) : canEdit && tab === 'agenda' ? (
+            <ActionDialog
+              label="Programar seguimiento"
+              title="Programar seguimiento"
+              endpoint="/api/crm/tareas"
+              fields={followUpFields({ customers: taskCustomers, users: canAssign ? taskUsers.map((u) => ({ value: u.id, label: u.name })) : undefined })}
+              submitLabel="Programar"
+            />
           ) : undefined
         }
       />
-      {seeAll && (
-        <nav aria-label="Vistas del CRM" className="flex flex-wrap gap-2">
-          {[{ id: 'clientes', label: 'Clientes' }, { id: 'autorizaciones', label: 'Autorizaciones de datos' }].map((t) => (
-            <Link
-              key={t.id}
-              href={t.id === 'clientes' ? '/admin/clientes' : `/admin/clientes?vista=${t.id}`}
-              aria-current={tab === t.id ? 'page' : undefined}
-              className={`rounded-full border px-4 py-1.5 text-sm font-medium transition ${tab === t.id ? 'border-transparent bg-primary text-primary-foreground' : 'bg-background hover:bg-muted'}`}
-            >
-              {t.label}
-            </Link>
-          ))}
-        </nav>
-      )}
-      <RoleActions items={[{ label: 'Consultar clientes', allowed: true }, { label: 'Registrar clientes', allowed: canCreate }]} />
+      <nav aria-label="Vistas del CRM" className="flex flex-wrap gap-2">
+        {[{ id: 'clientes', label: 'Clientes' }, { id: 'agenda', label: 'Agenda de seguimiento' }, ...(seeAll ? [{ id: 'autorizaciones', label: 'Autorizaciones de datos' }] : [])].map((t) => (
+          <Link
+            key={t.id}
+            href={t.id === 'clientes' ? '/admin/clientes' : `/admin/clientes?vista=${t.id}`}
+            aria-current={tab === t.id ? 'page' : undefined}
+            className={`rounded-full border px-4 py-1.5 text-sm font-medium transition ${tab === t.id ? 'border-transparent bg-primary text-primary-foreground' : 'bg-background hover:bg-muted'}`}
+          >
+            {t.label}
+          </Link>
+        ))}
+      </nav>
+      <RoleActions items={[{ label: 'Consultar clientes', allowed: true }, { label: 'Registrar clientes', allowed: canCreate }, { label: 'Editar clientes', allowed: canEdit }, { label: 'Asignar seguimientos', allowed: canAssign }]} />
       {tab === 'autorizaciones' ? (
         <AutorizacionesTab q={q} />
+      ) : tab === 'agenda' ? (
+        <AgendaTab user={user} closed={estado === 'cerrados'} />
       ) : failed ? (
         <LoadError what="los clientes" />
       ) : (
@@ -123,7 +133,7 @@ export default async function ClientesPage({ searchParams }: { searchParams: Pro
             key: c.id,
             cells: [
               <span key="c" className="font-mono text-xs font-semibold">{c.code}</span>,
-              <div key="n"><p className="font-medium">{c.name}</p><p className="text-xs text-muted-foreground">{c.contactName ?? 'Contacto no registrado'}</p>{enTramite.has(c.id) && <Link href="/admin/pqr?vista=habeas" title="Reclamo de datos personales abierto (Ley 1581, art. 15)"><Pill tone="orange">Reclamo en trámite</Pill></Link>}</div>,
+              <div key="n"><Link href={`/admin/clientes/${c.id}`} className="font-medium text-electric hover:underline">{c.name}</Link><p className="text-xs text-muted-foreground">{c.contactName ?? 'Contacto no registrado'}</p>{enTramite.has(c.id) && <Link href="/admin/pqr?vista=habeas" title="Reclamo de datos personales abierto (Ley 1581, art. 15)"><Pill tone="orange">Reclamo en trámite</Pill></Link>}</div>,
               <Pill key="t" tone={c.type === 'TALLER' ? 'navy' : 'electric'}>{c.type === 'TALLER' ? 'Taller' : 'Particular'}</Pill>,
               <div key="p" className="text-xs"><p suppressHydrationWarning>{c.phone ?? 'Sin teléfono'}</p><p className="text-muted-foreground" suppressHydrationWarning>{c.email ?? 'Sin correo'}</p></div>,
               <span key="z" className="text-xs">{c.city ?? 'No registrada'} · {c.zone ?? 'No registrada'}</span>,

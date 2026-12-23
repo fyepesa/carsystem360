@@ -5,6 +5,7 @@ import { apiGuard, audit } from '@/lib/authz';
 import { badRequest, optText, parseBody, reqText, serverError } from '@/lib/api';
 import { createWithSerial } from '@/lib/consecutivos';
 import { CONSENT, CUSTOMER_CHANNELS, PAYMENT_TERMS } from '@/lib/catalogs';
+import { findDuplicateCustomer } from '@/lib/clientes';
 import { recordConsent } from '@/lib/privacidad';
 
 export const dynamic = 'force-dynamic';
@@ -29,11 +30,6 @@ const schema = z.object({
   specialty: optText(160),
 });
 
-const clean = (s?: string | null) => (s ?? '').trim().replace(/\s+/g, ' ');
-/** Mismo nombre sin distinguir mayúsculas ni tildes. */
-const sameName = (a?: string | null, b?: string | null) => clean(a).localeCompare(clean(b), 'es', { sensitivity: 'base' }) === 0;
-const digits = (s?: string | null) => (s ?? '').replace(/\D/g, '');
-
 /** Registrar cliente en el CRM (Administrador, Coordinación comercial, Asesor comercial). */
 export async function POST(req: Request) {
   const g = await apiGuard('crm.create');
@@ -43,14 +39,7 @@ export async function POST(req: Request) {
   const d = p.data;
 
   try {
-    const existing = await prisma.customer.findMany({ where: { deletedAt: null }, select: { code: true, name: true, phone: true, email: true } });
-    const phoneDigits = digits(d.phone);
-    const dup = existing.find(
-      (c) =>
-        sameName(c.name, d.name) ||
-        (d.email && c.email && c.email.toLowerCase() === d.email) ||
-        (phoneDigits.length >= 7 && c.phone && !c.phone.includes('*') && digits(c.phone).endsWith(phoneDigits.slice(-10))),
-    );
+    const dup = await findDuplicateCustomer(d);
     if (dup) return badRequest(`Ya existe un cliente con esos datos: ${dup.code} · ${dup.name}. Revise antes de crear un duplicado.`, 409);
 
     const creditDays = d.paymentTerms === 'Crédito 15 días' ? 15 : d.paymentTerms === 'Crédito 30 días' ? 30 : null;

@@ -51,6 +51,16 @@ export async function notifyOrderOwners(orderId: string, aviso: Aviso, exceptUse
   }
 }
 
+/** Avisa a personas concretas. Fuera de transacciones; nunca lanza error. */
+export async function notifyUsers(ids: string[], aviso: Aviso): Promise<number> {
+  try {
+    return await send(ids, aviso)
+  } catch (e) {
+    console.error('No se pudo enviar el aviso interno', e)
+    return 0
+  }
+}
+
 async function send(ids: string[], aviso: Aviso): Promise<number> {
   if (!ids.length) return 0
   await prisma.notification.createMany({ data: ids.map((userId) => ({ userId, ...aviso })) })

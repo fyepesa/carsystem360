@@ -6,13 +6,25 @@ import { prisma } from '@/lib/db'
 
 export const isAdvisorScoped = (user: CurrentUser) => user.role === 'ASESOR'
 
-export function customerScope(user: CurrentUser): Prisma.CustomerWhereInput {
-  if (can(user, 'crm.view_all') || !isAdvisorScoped(user)) return { deletedAt: null }
+/** Cartera de una persona: clientes que registró, con cotizaciones o interacciones suyas, o con un seguimiento pendiente a su cargo. */
+function ownCustomers(user: CurrentUser): Prisma.CustomerWhereInput {
   const code = user.employeeCode ?? '__sin_codigo__'
   return {
     deletedAt: null,
-    OR: [{ createdById: user.id }, { quotations: { some: { advisorCode: code } } }, { interactions: { some: { advisorCode: code } } }],
+    OR: [
+      { createdById: user.id }, { quotations: { some: { advisorCode: code } } }, { interactions: { some: { advisorCode: code } } },
+      { tasks: { some: { assignedToId: user.id, status: 'PENDIENTE' } } },
+    ],
   }
+}
+
+export function customerScope(user: CurrentUser): Prisma.CustomerWhereInput {
+  return can(user, 'crm.view_all') || !isAdvisorScoped(user) ? { deletedAt: null } : ownCustomers(user)
+}
+
+/** Clientes visibles en el CRM (lista, ficha y búsqueda): sin crm.view_all, solo la cartera propia, sea cual sea el rol. */
+export function crmScope(user: CurrentUser): Prisma.CustomerWhereInput {
+  return can(user, 'crm.view_all') ? { deletedAt: null } : ownCustomers(user)
 }
 
 /** Opciones de cliente para formularios, limitadas al alcance del usuario. */

@@ -38,6 +38,7 @@ export function ActionDialog({
   method = 'POST',
   fields,
   fixed,
+  sendEmpty = false,
   submitLabel = 'Guardar',
   successMessage,
   icon = 'plus',
@@ -52,6 +53,8 @@ export function ActionDialog({
   method?: 'POST' | 'PATCH'
   fields: ActionField[]
   fixed?: Record<string, string | boolean>
+  /** Envía también los campos vacíos (formularios de edición: vacío = borrar el dato). */
+  sendEmpty?: boolean
   submitLabel?: string
   successMessage?: string
   icon?: ActionIcon
@@ -78,7 +81,7 @@ export function ActionDialog({
         setError(`Complete el campo "${f.label}".`)
         return
       }
-      if (v) payload[f.name] = v
+      if (v || sendEmpty) payload[f.name] = v
     }
     if (confirm) payload[confirm.campo] = true
     setLoading(true)
