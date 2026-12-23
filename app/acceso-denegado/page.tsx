@@ -7,7 +7,7 @@ import { homeFor, roleName } from '@/lib/rbac'
 import { BrandLogo } from '@/components/brand-logo'
 
 export const dynamic = 'force-dynamic'
-export const metadata: Metadata = { title: 'Acceso denegado' }
+export const metadata: Metadata = { title: 'Acceso denegado', robots: { index: false } }
 
 export default async function AccesoDenegadoPage() {
   const state = await getUserState()

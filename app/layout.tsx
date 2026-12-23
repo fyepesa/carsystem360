@@ -4,10 +4,14 @@ import './globals.css'
 import { Providers } from '@/components/providers'
 import { Toaster } from '@/components/ui/sonner'
 import { ChunkLoadErrorHandler } from '@/components/chunk-load-error-handler'
+import { siteUrl } from '@/lib/seo'
 
 const inter = Inter({ subsets: ['latin'], variable: '--font-sans', display: 'swap' })
 
 export const metadata: Metadata = {
+  metadataBase: new URL(siteUrl()),
+  // Código de Google Search Console (método «Etiqueta HTML»): solo el valor de content.
+  verification: { google: process.env.GOOGLE_SITE_VERIFICATION || undefined },
   title: {
     default: 'CARSYSTEM 360° · Plataforma de gestión',
     template: '%s · CARSYSTEM 360°',
@@ -39,7 +43,7 @@ export const viewport: Viewport = {
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="es" suppressHydrationWarning>
+    <html lang="es-CO" suppressHydrationWarning>
       <body className={`${inter.variable} font-sans`}>
         <Providers>
           {children}
