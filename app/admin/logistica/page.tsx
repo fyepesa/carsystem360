@@ -3,12 +3,13 @@ import Link from 'next/link'
 import { Info } from 'lucide-react'
 import { requireStaff } from '@/lib/authz'
 import { prisma } from '@/lib/db'
-import { hasPermission, can } from '@/lib/rbac'
+import { can } from '@/lib/rbac'
 import { formatDate, formatInt } from '@/lib/format'
 import { ROUTE_SHIFTS, opts } from '@/lib/catalogs'
 import { ActionDialog } from '@/components/admin/action-dialog'
 import { DataTable, LoadError, ModuleHeader, Pill, RoleActions } from '@/components/admin/module-ui'
 import { MapTab } from '@/components/admin/logistica/map-tab'
+import { RepartoTab } from '@/components/admin/logistica/reparto-tab'
 
 export const dynamic = 'force-dynamic'
 export const metadata: Metadata = { title: 'Entregas y Logística' }
@@ -16,19 +17,20 @@ export const metadata: Metadata = { title: 'Entregas y Logística' }
 const TABS = [
   { id: 'rutas', label: 'Rutas programadas' },
   { id: 'mapa', label: 'Mapa y rutas' },
+  { id: 'reparto', label: 'Reparto' },
 ] as const
 
 export default async function LogisticaPage({ searchParams }: { searchParams: Promise<{ vista?: string; fecha?: string; jornada?: string }> }) {
   const user = await requireStaff('logistics.view', '/admin/logistica')
   const canManage = can(user, 'logistics.manage')
   const sp = await searchParams
-  const tab = sp.vista === 'mapa' ? 'mapa' : 'rutas'
+  const tab = sp.vista === 'mapa' ? 'mapa' : sp.vista === 'reparto' ? 'reparto' : 'rutas'
   const nav = (
     <nav aria-label="Vistas de Entregas y Logística" className="flex flex-wrap gap-2">
       {TABS.map((t) => (
         <Link
           key={t.id}
-          href={t.id === 'rutas' ? '/admin/logistica' : '/admin/logistica?vista=mapa'}
+          href={t.id === 'rutas' ? '/admin/logistica' : `/admin/logistica?vista=${t.id}`}
           aria-current={tab === t.id ? 'page' : undefined}
           className={`rounded-full border px-4 py-1.5 text-sm font-medium transition ${tab === t.id ? 'border-transparent bg-primary text-primary-foreground' : 'bg-background hover:bg-muted'}`}
         >
@@ -37,6 +39,16 @@ export default async function LogisticaPage({ searchParams }: { searchParams: Pr
       ))}
     </nav>
   )
+
+  if (tab === 'reparto') {
+    return (
+      <div className="mx-auto max-w-6xl space-y-4 px-4 py-6 sm:px-6 lg:px-8">
+        <ModuleHeader icon="Truck" title="Entregas y Logística" description="Entregas del día en orden de ruta, para el celular de quien entrega." />
+        {nav}
+        <RepartoTab canManage={canManage} fecha={sp.fecha} />
+      </div>
+    )
+  }
 
   if (tab === 'mapa') {
     return (

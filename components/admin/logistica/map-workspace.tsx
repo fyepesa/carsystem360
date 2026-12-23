@@ -5,9 +5,10 @@ import 'leaflet/dist/leaflet.css'
 import { useEffect, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { toast } from 'sonner'
-import { Bot, CheckCircle2, LocateFixed, MapPin, Route, Truck, XCircle } from 'lucide-react'
+import { Bot, LocateFixed, MapPin, Route, Truck } from 'lucide-react'
 import type { Map as LeafletMap, LayerGroup } from 'leaflet'
 import { Button } from '@/components/ui/button'
+import { CloseDelivery } from '@/components/admin/logistica/close-delivery'
 
 export interface MapStop {
   id: string
@@ -60,8 +61,6 @@ export function MapWorkspace({
   const layerRef = useRef<LayerGroup | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
   const [courier, setCourier] = useState(route?.courier ?? '')
-  const [failId, setFailId] = useState<string | null>(null)
-  const [reason, setReason] = useState('')
   // Explicación recién pedida; si no hay, la guardada en la ruta.
   const [fresh, setFresh] = useState<{ routeId: string; text: string } | null>(null)
   const notes = fresh && fresh.routeId === route?.id ? fresh.text : route?.aiNotes ?? ''
@@ -173,20 +172,7 @@ export function MapWorkspace({
               <Truck className="mr-1 h-3.5 w-3.5" /> En ruta
             </Button>
           )}
-          <Button size="sm" variant="outline" disabled={!!busy} onClick={() => call(`st-${s.id}`, `/api/logistica/entregas/${s.id}`, 'PATCH', { status: 'ENTREGADA' })}>
-            <CheckCircle2 className="mr-1 h-3.5 w-3.5" /> Entregada
-          </Button>
-          <Button size="sm" variant="outline" disabled={!!busy} onClick={() => { setFailId(failId === s.id ? null : s.id); setReason('') }}>
-            <XCircle className="mr-1 h-3.5 w-3.5" /> Fallida
-          </Button>
-          {failId === s.id && (
-            <span className="flex w-full flex-wrap gap-2">
-              <input value={reason} onChange={(e) => setReason(e.target.value)} maxLength={300} placeholder="Motivo: no había quien recibiera, dirección errada…" aria-label="Motivo de la entrega fallida" className="h-8 min-w-0 flex-1 rounded-md border border-input bg-background px-2" />
-              <Button size="sm" variant="destructive" disabled={!!busy || reason.trim().length < 3} onClick={async () => { if (await call(`st-${s.id}`, `/api/logistica/entregas/${s.id}`, 'PATCH', { status: 'FALLIDA', incident: reason.trim() })) setFailId(null) }}>
-                Confirmar
-              </Button>
-            </span>
-          )}
+          <CloseDelivery id={s.id} />
         </div>
       )}
     </li>

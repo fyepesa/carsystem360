@@ -26,6 +26,8 @@ Si el administrador cambia los permisos de un rol en Usuarios y Roles, sus tarea
 | --- | --- |
 | Pedido nuevo (directo o desde cotización) | Bodega |
 | Pedido despachado | Logística, y el asesor y quien creó el pedido |
+| Pedido de una tienda en línea ya pagado | Bodega |
+| Devolución registrada | El asesor y quien creó el pedido; si hay factura, quienes emiten notas crédito |
 | Entrega confirmada o fallida | El asesor y quien creó el pedido |
 | Solicitud del portal o solicitud pública sin existencias | Coordinación y asesores |
 | PQR radicada en el portal | Coordinación y asesores |
@@ -42,6 +44,15 @@ Si el administrador cambia los permisos de un rol en Usuarios y Roles, sus tarea
 - **Descuentos**: quien no tiene `quotes.approve_discount` lo solicita; quien lo tiene lo aplica o resuelve la solicitud. Se aplica a todas las líneas sobre el precio cotizado y nunca rompe el margen mínimo.
 
 Seguimientos, recordatorios automáticos y solicitudes de descuento comparten la tabla `FollowUpTask` y se distinguen por el inicio del título (`lib/filtros.ts`): `Recordatorio` y `Descuento ` están reservados. Los KPI de recordatorios dependen de esto.
+
+## Bodega y Logística
+
+- **Recepción parcial** (Compras › Recibir): entra lo que llegó. La orden sigue abierta por lo que falta o se cierra con lo recibido; una orden con mercancía recibida ya no se cancela. La factura del proveedor se registra cuando la orden queda recibida, por lo que entró.
+- **Devolución** (Pedidos): `orders.prepare`, solo de pedidos despachados o entregados. Lo que está en buen estado vuelve al stock al costo con que salió; lo averiado queda registrado sin sumar. Cuando regresa todo, el pedido pasa a «Devuelto». **No cambia pagos ni factura**: eso lo hace la nota crédito, que solo ingresa al stock lo que Bodega no había recibido.
+- **Lista de alistamiento** (`/admin/pedidos/alistamiento`): pedidos por despachar en orden de ubicación, sin precios, para imprimir.
+- **Reparto** (Logística): entregas del día para el celular, con ruta, llamada y cierre. Confirmar una entrega exige el nombre de quien recibe y que Bodega haya despachado el pedido.
+
+Recepción y devolución envían lo que ya estaba registrado al abrir la página (`seen`); si cambió, se rechazan. Así un doble envío no suma dos veces.
 
 ## Cliente (portal)
 

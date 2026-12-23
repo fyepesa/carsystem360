@@ -103,7 +103,7 @@ export function AdminShell({
     <div className="min-h-screen bg-background">
       <aside
         className={cn(
-          'fixed inset-y-0 left-0 z-40 hidden flex-col bg-sidebar text-sidebar-foreground shadow-elevated transition-[width] duration-normal lg:flex',
+          'fixed inset-y-0 left-0 z-40 hidden flex-col bg-sidebar text-sidebar-foreground shadow-elevated transition-[width] duration-normal lg:flex print:hidden',
           collapsed ? 'w-[72px]' : 'w-64',
         )}
         aria-label="Navegación principal"
@@ -147,7 +147,8 @@ export function AdminShell({
         </SheetContent>
       </Sheet>
 
-      <div className={cn('flex min-h-screen flex-col transition-[padding] duration-normal', collapsed ? 'lg:pl-[72px]' : 'lg:pl-64')}>
+      <div className={cn('flex min-h-screen flex-col transition-[padding] duration-normal', collapsed ? 'lg:pl-[72px]' : 'lg:pl-64', 'print:pl-0')}>
+        <div className="contents print:hidden">
         <AdminHeader
           user={user}
           nav={nav}
@@ -157,8 +158,9 @@ export function AdminShell({
           onOpenMobile={() => setMobileOpen(true)}
         />
         <NavProgress />
+        </div>
         <main className="flex-1">{children}</main>
-        <footer className="px-4 py-5 text-center text-xs text-muted-foreground sm:px-6 lg:px-8">
+        <footer className="print:hidden px-4 py-5 text-center text-xs text-muted-foreground sm:px-6 lg:px-8">
           Carsystem Repuestos S.A.S. © 2026 · CARSYSTEM 360°
         </footer>
       </div>

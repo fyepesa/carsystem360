@@ -42,7 +42,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
       select: {
         number: true, date: true, channel: true, notes: true, total: true, paidAmount: true, deliveryAddress: true, cancelReason: true,
         customer: { select: { code: true, name: true, phone: true } }, warehouse: { select: { name: true } }, quotation: { select: { number: true, vehicleText: true } },
-        items: { orderBy: { createdAt: 'asc' }, select: { id: true, description: true, quantity: true, quantityDelivered: true, lineTotal: true, product: { select: { sku: true, location: { select: { code: true } } } } } },
+        items: { orderBy: { createdAt: 'asc' }, select: { id: true, description: true, quantity: true, quantityReturned: true, lineTotal: true, product: { select: { sku: true, location: { select: { code: true } } } } } },
         payments: { orderBy: { paidAt: 'asc' }, select: { amount: true, method: true, reference: true, paidAt: true } },
         deliveries: { orderBy: { scheduledFor: 'asc' }, select: { status: true, scheduledFor: true, address: true, neighborhood: true, courier: true, receivedBy: true, incident: true } },
         history: { orderBy: { createdAt: 'asc' }, select: { toStatus: true, note: true, userName: true, createdAt: true } },
@@ -65,7 +65,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
         ...(o.cancelReason ? [{ label: 'Motivo de cancelación', value: o.cancelReason }] : []),
       ],
       columns: ['SKU', 'Producto', 'Ubicación', 'Cantidad', ...(money ? ['Total línea'] : [])],
-      lines: o.items.map((i) => ({ id: i.id, cells: [i.product.sku, i.description, i.product.location?.code ?? 'Sin ubicación', String(i.quantity), ...(money ? [formatCOP(Number(i.lineTotal))] : [])] })),
+      lines: o.items.map((i) => ({ id: i.id, cells: [i.product.sku, i.description, i.product.location?.code ?? 'Sin ubicación', `${i.quantity}${i.quantityReturned ? ` (${i.quantityReturned} devuelta${i.quantityReturned === 1 ? '' : 's'})` : ''}`, ...(money ? [formatCOP(Number(i.lineTotal))] : [])] })),
       sections: [
         { title: 'Entregas', items: o.deliveries.map((d) => ({ title: `${STATUS_LABEL[d.status] ?? d.status} · ${formatDate(d.scheduledFor)}`, detail: [d.address, d.neighborhood, d.courier && `Mensajero: ${d.courier}`, d.receivedBy && `Recibió: ${d.receivedBy}`, d.incident && `Novedad: ${d.incident}`].filter(Boolean).join(' · ') })) },
         ...(money ? [{ title: 'Pagos', items: o.payments.map((p) => ({ title: `${formatCOP(Number(p.amount))} · ${p.method}`, detail: [formatDate(p.paidAt), p.reference].filter(Boolean).join(' · ') })) }] : []),

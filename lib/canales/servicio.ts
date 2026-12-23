@@ -2,6 +2,7 @@
 // publicación de stock y precios, conciliación de pedidos y aviso de despacho a la tienda.
 import { Prisma, type SalesChannel } from '@prisma/client'
 import { prisma } from '@/lib/db'
+import { notifyNewOrder } from '@/lib/avisos-internos'
 import { nextSerial } from '@/lib/consecutivos'
 import { FlowError, cancelOrder, mainWarehouseId, registerPayment, reserveOrderItems } from '@/lib/stock'
 import { decrypt, encrypt } from '@/lib/canales/cifrado'
@@ -115,7 +116,7 @@ async function findOrCreateCustomer(tx: Tx, ch: SalesChannel, o: ChannelOrder): 
 }
 
 /** Crea el pedido interno a partir del pedido de la tienda: cliente, líneas sin IVA, reserva atómica y pago. */
-async function createOrder(tx: Tx, ch: SalesChannel, o: ChannelOrder): Promise<{ id: string; number: string }> {
+async function createOrder(tx: Tx, ch: SalesChannel, o: ChannelOrder): Promise<{ id: string; number: string; status: string }> {
   const skus = [...new Set(o.lines.map((l) => l.sku))]
   const links = await tx.channelProductLink.findMany({ where: { channelId: ch.id, externalSku: { in: skus } }, select: { externalSku: true, productId: true } })
   const bySku = new Map(links.map((l) => [l.externalSku, l.productId]))
@@ -161,18 +162,20 @@ async function createOrder(tx: Tx, ch: SalesChannel, o: ChannelOrder): Promise<{
   if (o.state === 'PAGADO' && total > 0) {
     await registerPayment(tx, order.id, { amount: new Prisma.Decimal(total), method: platformLabel(ch.platform), reference: `${ch.code} ${o.number}` }, SYSTEM(ch))
   }
-  return { id: order.id, number: order.number }
+  return { id: order.id, number: order.number, status }
 }
 
+/** Registra el pago; devuelve true si con él el pedido pasó de pendiente a confirmado. */
 async function markPaid(tx: Tx, ch: SalesChannel, orderId: string, o: ChannelOrder) {
   const ord = await tx.order.findUniqueOrThrow({ where: { id: orderId }, select: { total: true, paidAmount: true, status: true } })
   const balance = new Prisma.Decimal(ord.total).minus(ord.paidAmount)
   if (balance.gt(0)) await registerPayment(tx, orderId, { amount: balance, method: platformLabel(ch.platform), reference: `${ch.code} ${o.number}` }, SYSTEM(ch))
   const moved = await tx.order.updateMany({ where: { id: orderId, status: 'PENDIENTE' }, data: { status: 'CONFIRMADO' } })
   if (moved.count) await tx.orderStatusHistory.create({ data: { orderId, fromStatus: 'PENDIENTE', toStatus: 'CONFIRMADO', note: `Pago aprobado en ${ch.name}`, userName: SYSTEM(ch).name } })
+  return moved.count > 0
 }
 
-export type ProcessOutcome = { status: 'PROCESADO' | 'IGNORADO' | 'ERROR'; message: string; orderId?: string }
+export type ProcessOutcome = { status: 'PROCESADO' | 'IGNORADO' | 'ERROR'; message: string; orderId?: string; /** El pedido quedó confirmado: Bodega ya puede prepararlo. */ ready?: boolean }
 
 /** Aplica un pedido de la tienda: crea, marca pagado, cancela o no hace nada. Idempotente por ChannelOrderLink. */
 export async function applyChannelOrder(ch: SalesChannel, o: ChannelOrder): Promise<ProcessOutcome> {
@@ -195,11 +198,10 @@ function applyOnce(ch: SalesChannel, o: ChannelOrder): Promise<ProcessOutcome> {
     switch (action) {
       case 'CREAR': {
         const r = await createOrder(tx, ch, o)
-        return { status: 'PROCESADO', message: `Pedido ${r.number} creado (${o.state === 'PAGADO' ? 'pagado' : 'pago pendiente'}) y stock reservado.`, orderId: r.id }
+        return { status: 'PROCESADO', message: `Pedido ${r.number} creado (${o.state === 'PAGADO' ? 'pagado' : 'pago pendiente'}) y stock reservado.`, orderId: r.id, ready: r.status === 'CONFIRMADO' }
       }
       case 'MARCAR_PAGADO':
-        await markPaid(tx, ch, link!.orderId, o)
-        return { status: 'PROCESADO', message: `Pago registrado en ${link!.order.number}.`, orderId: link!.orderId }
+        return { status: 'PROCESADO', ready: await markPaid(tx, ch, link!.orderId, o), message: `Pago registrado en ${link!.order.number}.`, orderId: link!.orderId }
       case 'CANCELAR':
         await cancelOrder(tx, link!.orderId, `Cancelado en ${ch.name} (${o.number})`, SYSTEM(ch))
         return { status: 'PROCESADO', message: `Pedido ${link!.order.number} cancelado y reservas liberadas.`, orderId: link!.orderId }
@@ -230,6 +232,10 @@ export async function processInbox(inboxId: string): Promise<ProcessOutcome> {
     where: { id: row.id },
     data: { status: out.status, lastError: out.status === 'ERROR' ? out.message : null, orderId: out.orderId ?? row.orderId, processedAt: out.status === 'ERROR' ? null : new Date() },
   })
+  if (out.ready && out.orderId) {
+    const o = await prisma.order.findUnique({ where: { id: out.orderId }, select: { number: true, items: { select: { quantity: true } } } })
+    if (o) await notifyNewOrder({ number: o.number, units: o.items.reduce((s, i) => s + i.quantity, 0) })
+  }
   if (out.status === 'PROCESADO' && out.orderId && row.channel) await syncChannelSafe(row.channel.id, { onlyOrderId: out.orderId })
   return out
 }

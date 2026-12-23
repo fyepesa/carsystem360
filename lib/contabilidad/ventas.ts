@@ -328,13 +328,19 @@ async function afterCreditNote(noteId: string, input: CreditNoteInput, actor: Ac
       const apply = round2(Math.min(balance, toNumber(note.total)))
       if (apply > 0) await registerPayment(tx, orderId, { amount: toMoney(apply), method: 'Nota crédito', reference: note.fullNumber }, actor)
       if (input.concept === '2' && input.returnGoods) {
+        // Bloquea el pedido: Bodega puede estar registrando la devolución. Solo entra lo que aún no había regresado.
+        await tx.$queryRaw`SELECT id FROM "Order" WHERE id = ${orderId} FOR UPDATE`
+        const items = await tx.orderItem.findMany({ where: { orderId }, select: { id: true, productId: true, quantity: true, quantityReturned: true } })
         for (const l of note.lines) {
           if (!l.productId) continue
-          const qty = Math.round(toNumber(l.quantity))
+          const at = items.findIndex((i) => i.productId === l.productId && i.quantity === Math.round(toNumber(l.quantity)))
+          if (at < 0) continue
+          const [item] = items.splice(at, 1)
+          const qty = item.quantity - item.quantityReturned
           if (qty <= 0) continue
           // Vuelve a la bodega que despachó, al mismo costo con que salió (el que reversa la nota en Contabilidad).
           await adjustStock(tx, { productId: l.productId, warehouseId: o.warehouseId, delta: qty, type: 'DEVOLUCION', reason: `Devolución por ${note.fullNumber}`, documentRef: note.fullNumber, orderId, unitCost: l.unitCost }, actor)
-          await tx.orderItem.updateMany({ where: { orderId, productId: l.productId }, data: { quantityReturned: { increment: qty } } })
+          await tx.orderItem.update({ where: { id: item.id }, data: { quantityReturned: { increment: qty } } })
         }
       }
     }
