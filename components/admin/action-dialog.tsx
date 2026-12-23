@@ -54,7 +54,7 @@ export function ActionDialog({
   title: string
   description?: string
   endpoint: string
-  method?: 'POST' | 'PATCH'
+  method?: 'POST' | 'PATCH' | 'DELETE'
   fields: ActionField[]
   /** Cantidad por línea del documento (recepción, devolución); se envía como `lines`. */
   quantities?: QuantityLine[]

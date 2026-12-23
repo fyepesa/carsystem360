@@ -1,5 +1,8 @@
 import { after } from 'next/server'
 import { checkRoasAlerts, loadCampaigns } from '@/lib/marketing'
+import { CAMPAIGN_CHANNELS, CAMPAIGN_TYPES, opts } from '@/lib/catalogs'
+import { prisma } from '@/lib/db'
+import { EMAIL_CHANNEL } from '@/lib/email-marketing'
 import { cutScenario, type CampaignMetrics } from '@/lib/marketing-rules'
 import { formatCOP, formatInt } from '@/lib/format'
 import { ActionDialog } from '@/components/admin/action-dialog'
@@ -32,10 +35,42 @@ function Funnel({ c }: { c: CampaignMetrics }) {
   )
 }
 
+const loadDetails = () => prisma.campaign.findMany({ select: { id: true, code: true, name: true, channel: true, type: true, startDate: true, endDate: true, investment: true, objective: true, utmCampaign: true, reach: true, clicks: true, contactsRegistered: true } })
+type CampaignDetail = Awaited<ReturnType<typeof loadDetails>>[number]
+const day = (d: Date | null) => (d ? new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Bogota' }).format(d) : '')
+
+function EditCampaign({ c }: { c?: CampaignDetail }) {
+  if (!c) return null
+  // En las campañas de correo el sistema lleva el canal, el tipo y los clics.
+  const email = c.channel === EMAIL_CHANNEL
+  const num = (v: number | null) => (v === null ? '' : String(v))
+  return (
+    <ActionDialog label="Editar" title={`Editar ${c.code}`} description={`Las cotizaciones y ventas salen de los pedidos y no se editan.${c.utmCampaign ? ` Enlace: ?c=${c.utmCampaign}.` : ''}`} endpoint={`/api/marketing/campanas/${c.id}`} method="PATCH" sendEmpty icon="check" variant="outline" size="sm" submitLabel="Guardar campaña"
+      fields={[
+        { name: 'name', label: 'Nombre de la campaña', required: true, full: true, defaultValue: c.name },
+        ...(email ? [] : [
+          { name: 'channel', label: 'Canal', type: 'select' as const, required: true, options: opts(CAMPAIGN_CHANNELS), defaultValue: c.channel },
+          { name: 'type', label: 'Tipo', type: 'select' as const, required: true, options: opts(CAMPAIGN_TYPES), defaultValue: c.type },
+        ]),
+        { name: 'startDate', label: 'Fecha de inicio', type: 'date', required: true, defaultValue: day(c.startDate) },
+        { name: 'endDate', label: 'Fecha de fin', type: 'date', defaultValue: day(c.endDate) },
+        { name: 'investment', label: 'Inversión (COP)', type: 'number', required: true, defaultValue: String(Number(c.investment)), hint: 'Cambia el ROAS de la campaña.' },
+        ...(c.utmCampaign ? [] : [{ name: 'codigoEnlace', label: 'Código del enlace (?c=)', placeholder: 'LANZA-CS360', hint: 'No se puede cambiar después.' }]),
+        { name: 'reach', label: 'Alcance', type: 'number', defaultValue: num(c.reach) },
+        ...(email ? [] : [{ name: 'clicks', label: 'Clics', type: 'number' as const, defaultValue: num(c.clicks) }]),
+        { name: 'contactsRegistered', label: 'Contactos que informa la plataforma', type: 'number', defaultValue: num(c.contactsRegistered) },
+        { name: 'objective', label: 'Objetivo', type: 'textarea', defaultValue: c.objective ?? '' },
+      ]} />
+  )
+}
+
 export async function CampaignsTab({ canManage }: { canManage: boolean }) {
   let data: Awaited<ReturnType<typeof loadCampaigns>>
+  let details: Map<string, CampaignDetail>
   try {
-    data = await loadCampaigns()
+    const [d, list] = await Promise.all([loadCampaigns(), canManage ? loadDetails() : []])
+    data = d
+    details = new Map(list.map((c) => [c.code, c]))
   } catch (e) {
     console.error('No se pudieron cargar las campañas', e)
     return <LoadError what="las campañas" />
@@ -95,8 +130,8 @@ export async function CampaignsTab({ canManage }: { canManage: boolean }) {
       <DataTable
         title="Retorno por campaña"
         subtitle="ROAS = ventas atribuidas ÷ inversión. Costo por venta = inversión ÷ ventas. Suma la línea base del expediente y lo medido por el MVP con el enlace ?c=."
-        columns={['Campaña', 'Inversión', 'Cotiz. (MVP)', 'Ventas (MVP)', 'Valor ventas', 'ROAS', 'Costo por venta', 'Cierre']}
-        minWidth={980}
+        columns={['Campaña', 'Inversión', 'Cotiz. (MVP)', 'Ventas (MVP)', 'Valor ventas', 'ROAS', 'Costo por venta', 'Cierre', ...(canManage ? ['Acciones'] : [])]}
+        minWidth={canManage ? 1080 : 980}
         rows={metrics.map((c) => ({
           key: c.code,
           cells: [
@@ -108,6 +143,7 @@ export async function CampaignsTab({ canManage }: { canManage: boolean }) {
             <span key="r">{!c.started ? <Pill tone="muted">Por iniciar</Pill> : c.roas === null ? <span className="text-xs text-muted-foreground">Sin inversión</span> : <Pill tone={c.bajoUmbral ? 'red' : 'turquoise'}>{x(c.roas)}</Pill>}</span>,
             <span key="cp" className="text-xs">{c.costPerSale === null ? '—' : formatCOP(c.costPerSale)}</span>,
             <span key="cr" className="text-xs">{c.closeRate === null ? '—' : `${c.closeRate.toLocaleString('es-CO')} %`}</span>,
+            ...(canManage ? [<EditCampaign key="e" c={details.get(c.code)} />] : []),
           ],
         }))}
       />

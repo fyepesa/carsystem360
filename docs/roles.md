@@ -7,12 +7,12 @@ Si el administrador cambia los permisos de un rol en Usuarios y Roles, sus tarea
 | Rol | Tareas de «Mi día» |
 | --- | --- |
 | Administrador | Todas, y las empresas por aprobar |
-| Gerencia | Descuentos por aprobar, saldos por cobrar, diferencias de inventario por autorizar, productos por reponer |
+| Gerencia | Descuentos por aprobar, saldos por cobrar, diferencias de inventario por autorizar, productos por reponer, asesores sin meta |
 | Coordinación | Descuentos por aprobar, seguimientos a su cargo, cotizaciones aceptadas, vencidas y por vencer, clientes sin respuesta, PQR, datos personales, saldos |
 | Asesor | Las mismas de Coordinación, solo con su cartera y sin aprobar descuentos |
 | Bodega | Pedidos por preparar y despachar, diferencias de conteo, compras por recibir, productos por reponer |
 | Logística | Despachados sin entrega, entregas de hoy, atrasadas y fallidas |
-| Marketing | Campañas con ROAS bajo el umbral y campañas que terminan en 7 días |
+| Marketing | Campañas con ROAS bajo el umbral y campañas que terminan en 7 días, publicaciones de la semana y publicaciones sin resultados |
 
 ## Dónde se cambia
 
@@ -53,6 +53,14 @@ Seguimientos, recordatorios automáticos y solicitudes de descuento comparten la
 - **Reparto** (Logística): entregas del día para el celular, con ruta, llamada y cierre. Confirmar una entrega exige el nombre de quien recibe y que Bodega haya despachado el pedido.
 
 Recepción y devolución envían lo que ya estaba registrado al abrir la página (`seen`); si cambió, se rechazan. Así un doble envío no suma dos veces.
+
+## Gerencia y Marketing
+
+- **Aprobaciones** (Dashboard › Aprobaciones): descuentos solicitados (`quotes.approve_discount`) y diferencias de inventario (`inventory.adjust_approve`), con el descuento máximo que respeta el margen y el valor del ajuste. Usa los mismos diálogos y rutas de Cotizaciones e Inventario.
+- **Metas por asesor** (Inteligencia de Negocios › Metas): las fija `kpi.goals`; las ve quien tiene `bi.view` y además `quotes.view_all` o `kpi.goals`, y cada asesor ve la suya en su Dashboard. Se guardan por mes en `SystemSetting` (`metas.asesor.AAAA-MM`). Cuentan los pedidos del mes que salieron de una cotización del asesor, sin IVA y con el descuento restado; los cancelados y devueltos no suman.
+- **Exportar el tablero**: `dashboard.export`. CSV con los mismos bloques y el mismo alcance que ve la persona; queda en auditoría. Para PDF se usa la impresión del navegador.
+- **Editar campañas**: `marketing.manage`. Las cotizaciones y ventas atribuidas salen de los pedidos y no se editan. El código del enlace no se cambia una vez asignado: los enlaces ya compartidos dejarían de sumar.
+- **Publicaciones** (Marketing › Publicaciones): calendario del equipo; la plataforma no publica en las redes. Los resultados se registran desde el día de la publicación y vacío no es cero. Las publicaciones pasadas no se eliminan.
 
 ## Cliente (portal)
 

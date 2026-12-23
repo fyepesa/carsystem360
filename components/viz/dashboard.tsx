@@ -149,7 +149,7 @@ function TooltipBox({ active, payload, label, format }: { active?: boolean; payl
 
 function Panel({ tile, children }: { tile: VizTile; children: React.ReactNode }) {
   return (
-    <section className={cn('col-span-12 flex flex-col rounded-xl border bg-card p-4 text-card-foreground shadow-sm sm:p-5', SPAN[tile.span ?? 12] ?? 'lg:col-span-12')}>
+    <section className={cn('col-span-12 flex break-inside-avoid flex-col rounded-xl border bg-card p-4 text-card-foreground shadow-sm sm:p-5', SPAN[tile.span ?? 12] ?? 'lg:col-span-12')}>
       {tile.title && <h3 className="font-display text-base font-semibold tracking-tight">{tile.title}</h3>}
       {tile.subtitle && <p className="text-xs text-muted-foreground">{tile.subtitle}</p>}
       <div className="mt-3 flex-1">{children}</div>
@@ -170,7 +170,7 @@ function KpiTile({ tile, rows }: { tile: VizTile; rows: VizRows }) {
   const color = TOKEN[String(tile.accent ?? 'accent')] ?? TOKEN.accent;
   const Icon = delta > 0 ? ArrowUpRight : delta < 0 ? ArrowDownRight : Minus;
   return (
-    <section className={cn('col-span-12 rounded-xl border bg-card p-4 shadow-sm sm:col-span-6', SPAN[tile.span ?? 3])}>
+    <section className={cn('col-span-12 break-inside-avoid rounded-xl border bg-card p-4 shadow-sm sm:col-span-6', SPAN[tile.span ?? 3])}>
       <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{String(row.label ?? '')}</p>
       <p className="mt-1 font-display text-2xl font-semibold tracking-tight">{formatValue(row.value, format)}</p>
       <div className="mt-1 flex items-center gap-1 text-xs">
