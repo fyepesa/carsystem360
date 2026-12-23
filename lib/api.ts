@@ -39,6 +39,10 @@ export const optText = (max: number) =>
     .optional()
     .transform((v) => (v ? v : undefined));
 
+/** Campo de un formulario de edición: ausente = no se toca; vacío = se borra (null). */
+export const editText = (max: number) =>
+  z.string().trim().max(max, { message: `Máximo ${max} caracteres.` }).transform((v) => v || null).optional();
+
 export const reqText = (label: string, max: number, min = 2) =>
   z
     .string({ error: `${label} es obligatorio.` })

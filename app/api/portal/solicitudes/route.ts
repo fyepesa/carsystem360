@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server'
 import { z } from 'zod'
 import { prisma } from '@/lib/db'
 import { apiGuard, audit } from '@/lib/authz'
-import { badRequest, parseBody, reqText, serverError } from '@/lib/api'
+import { badRequest, optText, parseBody, reqText, serverError } from '@/lib/api'
 import { notifyPermission } from '@/lib/avisos-internos'
 import { createWithSerial } from '@/lib/consecutivos'
 import { PQR_TYPES } from '@/lib/catalogs'
@@ -13,11 +13,13 @@ export const dynamic = 'force-dynamic'
 const schema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('COTIZACION'), description: reqText('El detalle de lo que necesita', 1000, 10) }),
   z.object({ kind: z.literal('PQR'), type: z.enum(PQR_TYPES, { error: 'Seleccione el tipo.' }), description: reqText('La descripción', 1000, 10) }),
+  z.object({ kind: z.literal('REPETIR'), origen: z.enum(['PEDIDO', 'COTIZACION'], { error: 'Solicitud no válida.' }), id: reqText('El documento', 40), description: optText(500) }),
 ], { error: 'Solicitud no válida.' })
 
 /**
  * Solicitudes del cliente desde el portal (portal.own). El cliente siempre es el de la sesión.
  * - COTIZACION → interacción ABIERTA "Solicitud de cotización" por "Portal web", sin asesor (la toma Atención).
+ * - REPETIR → la misma solicitud, con los productos de un pedido o una cotización propios.
  * - PQR → PQR ABIERTA por "Portal web", prioridad media, límite 15 días, sin responsable.
  */
 export async function POST(req: Request) {
@@ -36,12 +38,22 @@ export async function POST(req: Request) {
     if (!customer) return badRequest('Su ficha de cliente no está disponible.', 403)
     const now = new Date()
 
-    if (d.kind === 'COTIZACION') {
+    if (d.kind === 'COTIZACION' || d.kind === 'REPETIR') {
+      let notes = d.description ?? ''
+      if (d.kind === 'REPETIR') {
+        const select = { number: true, items: { select: { description: true, quantity: true, product: { select: { sku: true } } } } } as const
+        const source = d.origen === 'PEDIDO'
+          ? await prisma.order.findFirst({ where: { id: d.id, customerId: customer.id }, select })
+          : await prisma.quotation.findFirst({ where: { id: d.id, customerId: customer.id, deletedAt: null }, select })
+        if (!source || !source.items.length) return badRequest('No encontramos los productos de ese documento.', 404)
+        const lines = source.items.map((i) => `${i.quantity} × ${i.product.sku} ${i.description}`).join('; ')
+        notes = [`${d.origen === 'PEDIDO' ? 'Repetir pedido' : 'Actualizar cotización'} ${source.number}: ${lines}`, d.description].filter(Boolean).join('. ').slice(0, 2000)
+      }
       const created = await createWithSerial('interaccion', async (code, tx) => {
         return tx.interaction.create({
           data: {
             code, occurredAt: now, channel: 'Portal web', reason: 'Solicitud de cotización',
-            customerId: customer.id, status: 'ABIERTA', notes: d.description, sourceFile: 'portal',
+            customerId: customer.id, status: 'ABIERTA', notes, sourceFile: 'portal',
           },
           select: { id: true, code: true },
         })

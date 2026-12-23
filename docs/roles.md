@@ -29,6 +29,7 @@ Si el administrador cambia los permisos de un rol en Usuarios y Roles, sus tarea
 | Entrega confirmada o fallida | El asesor y quien creó el pedido |
 | Solicitud del portal o solicitud pública sin existencias | Coordinación y asesores |
 | PQR radicada en el portal | Coordinación y asesores |
+| El cliente acepta o rechaza una cotización en el portal | El asesor de la cotización; si no tiene, quienes convierten en pedido |
 | Descuento solicitado | Coordinación y Gerencia |
 | Descuento aprobado o rechazado | Quien lo pidió |
 | Seguimiento o cotización asignados a otra persona | Esa persona |
@@ -41,3 +42,12 @@ Si el administrador cambia los permisos de un rol en Usuarios y Roles, sus tarea
 - **Descuentos**: quien no tiene `quotes.approve_discount` lo solicita; quien lo tiene lo aplica o resuelve la solicitud. Se aplica a todas las líneas sobre el precio cotizado y nunca rompe el margen mínimo.
 
 Seguimientos, recordatorios automáticos y solicitudes de descuento comparten la tabla `FollowUpTask` y se distinguen por el inicio del título (`lib/filtros.ts`): `Recordatorio` y `Descuento ` están reservados. Los KPI de recordatorios dependen de esto.
+
+## Cliente (portal)
+
+El cliente siempre es el de la sesión (`portal.own`); un documento de otro cliente responde «no existe». Las reglas están en `lib/portal.ts`.
+
+- **Cotizaciones**: ve el detalle y acepta o rechaza las que tienen precio y siguen vigentes. Aceptar exige que el valor sea el que vio y deja la cotización en «Aceptada»; **no crea el pedido**, porque el asesor verifica existencias y crédito al convertirla. Rechazar pide un motivo, que cuenta en los motivos de pérdida. Una solicitud de descuento sin resolver se cancela.
+- **Pedidos**: avance, entrega programada, pagos y saldo. El detalle nunca incluye notas internas, nombres del equipo, mensajero, novedades de entrega ni costos.
+- **Repetir compra o pedir actualización**: crea una solicitud de cotización con los productos; el asesor cotiza con el precio de hoy.
+- **Mis datos y vehículos**: el cliente cambia contacto, teléfono, dirección y canal preferido. Nombre, documento y correo identifican la cuenta y la facturación: los cambia el equipo.

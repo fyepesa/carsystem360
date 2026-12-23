@@ -2,30 +2,27 @@ import { NextResponse } from 'next/server'
 import { z } from 'zod'
 import { prisma } from '@/lib/db'
 import { apiGuard, audit } from '@/lib/authz'
-import { badRequest, parseBody, reqText, serverError } from '@/lib/api'
+import { badRequest, editText, parseBody, reqText, serverError } from '@/lib/api'
 import { CUSTOMER_CHANNELS } from '@/lib/catalogs'
 import { findDuplicateCustomer } from '@/lib/clientes'
 import { crmScope } from '@/lib/scope'
 
 export const dynamic = 'force-dynamic'
 
-/** Campo editable: ausente = no se toca; vacío = se borra. */
-const text = (max: number) => z.string().trim().max(max, { message: `Máximo ${max} caracteres.` }).transform((v) => v || null).optional()
-
 const schema = z.object({
   name: reqText('El nombre o razón social', 120).optional(),
   type: z.enum(['TALLER', 'PARTICULAR'], { error: 'Seleccione el tipo de cliente.' }).optional(),
-  contactName: text(120),
-  contactRole: text(80),
-  documentType: text(20),
-  documentNumber: text(30),
-  phone: text(30),
+  contactName: editText(120),
+  contactRole: editText(80),
+  documentType: editText(20),
+  documentNumber: editText(30),
+  phone: editText(30),
   email: z.string().trim().toLowerCase().transform((v) => v || null).refine((v) => !v || z.email().safeParse(v).success, { message: 'Correo inválido.' }).optional(),
-  city: text(60),
-  zone: text(60),
-  address: text(160),
+  city: editText(60),
+  zone: editText(60),
+  address: editText(160),
   preferredChannel: z.enum(['', ...CUSTOMER_CHANNELS], { error: 'Canal preferido inválido.' }).transform((v) => v || null).optional(),
-  specialty: text(160),
+  specialty: editText(160),
 })
 
 /**

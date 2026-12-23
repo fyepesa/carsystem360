@@ -51,6 +51,17 @@ export async function notifyOrderOwners(orderId: string, aviso: Aviso, exceptUse
   }
 }
 
+/** Avisa al asesor de la cotización; si no tiene o no está activo, a quienes convierten cotizaciones en pedidos. */
+export async function notifyQuoteOwner(advisorCode: string | null, aviso: Aviso): Promise<number> {
+  try {
+    const u = advisorCode ? await prisma.user.findFirst({ where: { employeeCode: advisorCode, active: true, deletedAt: null }, select: { id: true } }) : null
+    return u ? await send([u.id], aviso) : await notifyPermission('quotes.convert', aviso)
+  } catch (e) {
+    console.error('No se pudo avisar al asesor de la cotización', e)
+    return 0
+  }
+}
+
 /** Avisa a personas concretas. Fuera de transacciones; nunca lanza error. */
 export async function notifyUsers(ids: string[], aviso: Aviso): Promise<number> {
   try {
