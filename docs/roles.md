@@ -62,6 +62,13 @@ Recepción y devolución envían lo que ya estaba registrado al abrir la página
 - **Editar campañas**: `marketing.manage`. Las cotizaciones y ventas atribuidas salen de los pedidos y no se editan. El código del enlace no se cambia una vez asignado: los enlaces ya compartidos dejarían de sumar.
 - **Publicaciones** (Marketing › Publicaciones): calendario del equipo; la plataforma no publica en las redes. Los resultados se registran desde el día de la publicación y vacío no es cero. Las publicaciones pasadas no se eliminan.
 
+## Administrador
+
+- **Editar usuarios** (Usuarios y Roles): `users.manage`. Datos, correo, rol y vínculo. Nadie cambia su propio rol; solo un Administrador modifica a otro, y siempre queda al menos uno activo. El rol Asesor exige colaborador y el rol Cliente, una ficha libre. El correo es único en toda la plataforma.
+- **Restablecer contraseña**: genera un enlace de un solo uso (24 horas) que se copia o llega por correo. El administrador no conoce la contraseña, y la actual sirve hasta que se use el enlace. Cambiar el correo o desactivar al usuario anula sus enlaces.
+- **Cambiar mi contraseña** (menú de perfil y portal) y **¿Olvidó su contraseña?** (inicio de sesión, enlace de 60 minutos): para todos los roles. Ver `docs/seguridad.md`.
+- **Auditoría** (Configuración y Auditoría › Auditoría): `audit.view`. Filtros por usuario, acción, entidad y fechas de Colombia, páginas de 100 y descarga en CSV (hasta 5.000 registros), que también queda registrada. Los contadores internos de los límites de intentos se ocultan salvo que se elijan en «Entidad».
+
 ## Cliente (portal)
 
 El cliente siempre es el de la sesión (`portal.own`); un documento de otro cliente responde «no existe». Las reglas están en `lib/portal.ts`.

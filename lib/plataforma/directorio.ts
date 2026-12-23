@@ -30,6 +30,11 @@ export async function registerEmail(email: string, companyId?: string): Promise<
   })
 }
 
+/** Reserva un correo libre para la empresa. Falla con P2002 si otra petición lo tomó antes. */
+export async function claimEmail(email: string, companyId: string): Promise<void> {
+  await basePrisma.userDirectory.create({ data: { email: email.trim().toLowerCase(), companyId } })
+}
+
 /** Libera un correo (p. ej. al suprimir datos de un cliente por habeas data). */
 export async function releaseEmail(email: string): Promise<void> {
   await basePrisma.userDirectory.deleteMany({ where: { email: email.trim().toLowerCase() } })

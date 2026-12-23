@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
-import bcrypt from 'bcryptjs';
 import { z } from 'zod';
+import { hashPassword, newPassword } from '@/lib/clave';
 import { prisma } from '@/lib/db';
 import { emailInUse, registerEmail } from '@/lib/plataforma/directorio';
 import { sharedRateLimit, clientIp } from '@/lib/rate-limit';
@@ -12,10 +12,7 @@ export const dynamic = 'force-dynamic';
 const schema = z.object({
   name: z.string().trim().min(2, { message: 'Ingrese su nombre completo.' }).max(120),
   email: z.string().trim().toLowerCase().email({ message: 'Correo inválido.' }),
-  password: z
-    .string()
-    .min(8, { message: 'La contraseña debe tener al menos 8 caracteres.' })
-    .max(100),
+  password: newPassword,
   phone: z.string().trim().max(30).optional(),
   city: z.string().trim().max(60).optional(),
   // Ley 1581 de 2012: sin autorización de tratamiento no se crea la cuenta (la casilla del formulario es obligatoria).
@@ -42,7 +39,7 @@ export async function POST(req: Request) {
   if (exists) return NextResponse.json({ error: 'Ya existe una cuenta con este correo.' }, { status: 409 });
 
   try {
-    const hash = await bcrypt.hash(password, 10);
+    const hash = await hashPassword(password);
     const code = `CW-${Date.now().toString(36).toUpperCase()}`;
     const user = await prisma.$transaction(async (tx) => {
       const customer = await tx.customer.create({

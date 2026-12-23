@@ -5,6 +5,7 @@ import { PrismaAdapter } from '@auth/prisma-adapter';
 import bcrypt from 'bcryptjs';
 import { basePrisma } from '@/lib/db';
 import { PRINCIPAL, clientForSchema, tenantById } from '@/lib/plataforma/tenancy';
+import { passwordStamp } from '@/lib/clave';
 import { ipFrom, loginBlocked, recordLoginFailure } from '@/lib/login-guard';
 
 class InactiveUserError extends CredentialsSignin {
@@ -84,7 +85,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         await db.auditLog.create({
           data: { userId: user.id, userName: user.name ?? user.email, action: 'INICIO_SESION', entity: 'User', entityId: user.id },
         });
-        return { id: user.id, name: user.name ?? user.email, email: user.email, role: user.roleCode, companyId: tenant.companyId };
+        return { id: user.id, name: user.name ?? user.email, email: user.email, role: user.roleCode, companyId: tenant.companyId, stamp: passwordStamp(user.password) };
       },
     }),
   ],
@@ -94,6 +95,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         token.id = String(user?.id ?? '');
         token.role = user?.role ?? 'CLIENTE';
         token.companyId = user?.companyId ?? 'principal';
+        token.stamp = user?.stamp;
       }
       return token;
     },
@@ -102,6 +104,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         session.user.id = String(token?.id ?? '');
         session.user.role = token?.role ?? 'CLIENTE';
         session.user.companyId = token?.companyId ?? 'principal';
+        session.user.stamp = token?.stamp;
       }
       return session;
     },

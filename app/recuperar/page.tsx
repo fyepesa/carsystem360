@@ -1,0 +1,13 @@
+import type { Metadata } from 'next'
+import { AccountPage } from '@/components/account-page'
+import { RecoverForm } from './recover-form'
+
+export const metadata: Metadata = { title: 'Recuperar contraseña' }
+
+export default function RecuperarPage() {
+  return (
+    <AccountPage title="Recupere su contraseña" description="Escriba el correo con el que ingresa y le enviaremos un enlace para definir una contraseña nueva.">
+      <RecoverForm />
+    </AccountPage>
+  )
+}

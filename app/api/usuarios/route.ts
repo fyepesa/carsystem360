@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
-import bcrypt from 'bcryptjs';
 import { z } from 'zod';
+import { hashPassword, newPassword } from '@/lib/clave';
 import { prisma } from '@/lib/db';
 import { emailInUse, registerEmail } from '@/lib/plataforma/directorio';
 import { apiGuard, audit } from '@/lib/authz';
@@ -13,7 +13,7 @@ const schema = z.object({
   name: reqText('El nombre', 120),
   email: z.string({ error: 'El correo es obligatorio.' }).trim().toLowerCase().pipe(z.email({ error: 'Correo inválido.' })),
   roleCode: z.enum(ROLE_CODES as [RoleCode, ...RoleCode[]], { error: 'Seleccione un rol válido.' }),
-  password: z.string({ error: 'La contraseña es obligatoria.' }).min(8, { message: 'La contraseña debe tener al menos 8 caracteres.' }).max(100),
+  password: newPassword,
   phone: optText(30),
   employeeCode: optText(10),
   customerCode: optText(20),
@@ -53,7 +53,7 @@ export async function POST(req: Request) {
     }
 
     const user = await prisma.user.create({
-      data: { name: d.name, email: d.email, password: await bcrypt.hash(d.password, 10), phone: d.phone ?? null, roleCode: d.roleCode, employeeCode, customerId },
+      data: { name: d.name, email: d.email, password: await hashPassword(d.password), phone: d.phone ?? null, roleCode: d.roleCode, employeeCode, customerId },
       select: { id: true, email: true, roleCode: true },
     });
     await registerEmail(user.email, g.user.companyId);

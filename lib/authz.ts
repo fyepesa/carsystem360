@@ -5,6 +5,7 @@ import { NextResponse } from 'next/server';
 import { auth } from '@/auth';
 import { prisma, basePrisma } from '@/lib/db';
 import { can, isStaffRole, homeFor, permissionsFor, sanitizeRoleOverrides, sanitizeModules, RBAC_SETTING_KEY, type AccessContext, type PermissionCode, type RoleOverrides } from '@/lib/rbac';
+import { passwordStamp } from '@/lib/clave';
 import { PRINCIPAL_ID } from '@/lib/plataforma/tenancy';
 
 export interface CurrentUser {
@@ -69,11 +70,14 @@ export const getUserState = cache(async (): Promise<UserState> => {
   const [u, ctx] = await Promise.all([
     prisma.user.findUnique({
       where: { id },
-      select: { id: true, name: true, email: true, roleCode: true, employeeCode: true, customerId: true, active: true, deletedAt: true },
+      select: { id: true, name: true, email: true, roleCode: true, employeeCode: true, customerId: true, active: true, deletedAt: true, password: true },
     }),
     getAccessContext(),
   ]);
   if (!u) return { status: 'anon' };
+  // La contraseña cambió después de iniciar esta sesión. Las sesiones anteriores a este control no traen huella y vencen solas (8 horas).
+  const stamp = session.user.stamp;
+  if (stamp && stamp !== passwordStamp(u.password)) return { status: 'anon' };
   if (!u.active || u.deletedAt || !ctx.active) return { status: 'inactive' };
   const permissions = permissionsFor(u.roleCode, ctx);
   return {

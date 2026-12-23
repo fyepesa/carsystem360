@@ -59,6 +59,8 @@ Se revisaron las rutas de `app/api`, la separación entre empresas, las páginas
 | Separación entre empresas | Las claves de integraciones del servidor y la clave de Power BI pertenecen solo a la empresa principal | `integrationEnv` en `lib/plataforma/tenancy.ts`, `app/api/indicadores` |
 | Tiendas conectadas | No se admiten direcciones IP, nombres internos ni redirecciones; cambiar el dominio exige volver a escribir las credenciales | `lib/canales/red.ts`, `lib/canales/reglas.ts` |
 | Inicio de sesión | Además del límite por cuenta: 30 fallos cada 15 minutos por IP, compartidos entre instancias; el tiempo de respuesta no revela si la cuenta existe; `/api/auth/login` solo acepta JSON | `lib/login-guard.ts`, `auth.ts` |
+| Contraseñas | Enlace de un solo uso: en la base solo queda su huella SHA-256 y en la dirección viaja después de `#`, que el servidor no registra. La recuperación responde igual exista o no la cuenta. Cambiar la contraseña cierra las sesiones abiertas (las iniciadas antes de este control vencen solas a las 8 horas) | `lib/clave.ts`, `getUserState` en `lib/authz.ts` |
+| Cuentas de demostración | Con el panel de demostración activo no cambian de contraseña, correo ni rol, y desde ellas no se restablece la contraseña ni se cambia el correo de un Administrador | `lib/demo.ts` |
 | Límites de peticiones | Se cuentan en la base principal: cambiar de empresa no los reinicia | `lib/rate-limit.ts` |
 
 Una clave nueva de integración que se lea de variables de entorno debe pasar por `integrationEnv()`; de lo contrario, otras empresas la usarían.

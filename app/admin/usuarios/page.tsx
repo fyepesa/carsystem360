@@ -2,12 +2,16 @@ import type { Metadata } from 'next'
 import Link from 'next/link'
 import { KeyRound, ShieldCheck, Users } from 'lucide-react'
 import { getAccessContext, requireStaff } from '@/lib/authz'
+import type { Prisma } from '@prisma/client'
+import { ResetPasswordDialog } from '@/components/admin/usuarios/reset-password-dialog'
 import { prisma } from '@/lib/db'
-import { ASSIGNABLE_PERMISSIONS, EDITABLE_ROLES, PERMISSIONS, ROLES, ROLE_CODES, defaultPermissionsFor, can, isCustomized, permissionsFor, roleName, type RoleCode } from '@/lib/rbac'
+import { ASSIGNABLE_PERMISSIONS, EDITABLE_ROLES, PERMISSIONS, ROLES, ROLE_CODES, defaultPermissionsFor, can, isRoleCode, isCustomized, permissionsFor, roleName, type RoleCode } from '@/lib/rbac'
 import { RolePermissionsEditor, type PermGroup } from '@/components/admin/role-permissions-editor'
 import { formatDateTime, initials } from '@/lib/format'
 import { ActionDialog } from '@/components/admin/action-dialog'
 import { EmpresasTab } from '@/components/admin/plataforma/empresas-tab'
+
+const PAGE = 50
 
 export const dynamic = 'force-dynamic'
 export const metadata: Metadata = { title: 'Usuarios y Roles' }
@@ -33,7 +37,7 @@ function Tabs({ active }: { active: 'usuarios' | 'empresas' }) {
   )
 }
 
-export default async function UsuariosPage({ searchParams }: { searchParams: Promise<{ vista?: string; filtro?: string; empresa?: string }> }) {
+export default async function UsuariosPage({ searchParams }: { searchParams: Promise<{ vista?: string; filtro?: string; empresa?: string; q?: string; rol?: string; pagina?: string }> }) {
   const me = await requireStaff('users.view', '/admin/usuarios')
   const sp = (await searchParams) ?? {}
   // Pestaña Empresas: solo el administrador de la plataforma (Administrador de la empresa principal).
@@ -75,30 +79,40 @@ export default async function UsuariosPage({ searchParams }: { searchParams: Pro
     roleCode: string
     active: boolean
     lastLoginAt: Date | null
+    phone: string | null
     employeeCode: string | null
-    customer: { name: string } | null
+    customer: { code: string; name: string } | null
   }[] = []
   let loadError = false
+  let total = 0
+  const byRole = new Map<string, number>()
+  const q = (sp.q ?? '').trim().slice(0, 80)
+  const rol = isRoleCode(sp.rol) ? sp.rol : ''
+  const page = Math.min(1000, Math.max(1, Math.trunc(Number(sp.pagina)) || 1))
+  const visible: Prisma.UserWhereInput = { deletedAt: null, NOT: { email: { endsWith: '@example.com' } } }
+  const text = { contains: q, mode: 'insensitive' as const }
+  const where: Prisma.UserWhereInput = { ...visible, ...(rol ? { roleCode: rol } : {}), ...(q ? { OR: [{ name: text }, { email: text }, { employeeCode: text }, { customer: { name: text } }] } : {}) }
   try {
-    users = await prisma.user.findMany({
-      where: { deletedAt: null, NOT: { email: { endsWith: '@example.com' } } },
-      orderBy: [{ roleCode: 'asc' }, { email: 'asc' }],
-      take: 200,
-      select: {
-        id: true,
-        name: true,
-        email: true,
-        roleCode: true,
-        active: true,
-        lastLoginAt: true,
-        employeeCode: true,
-        customer: { select: { name: true } },
-      },
-    })
+    const [rows, count, roles] = await Promise.all([
+      prisma.user.findMany({
+        where,
+        orderBy: [{ roleCode: 'asc' }, { email: 'asc' }],
+        skip: (page - 1) * PAGE,
+        take: PAGE,
+        select: { id: true, name: true, email: true, phone: true, roleCode: true, active: true, lastLoginAt: true, employeeCode: true, customer: { select: { code: true, name: true } } },
+      }),
+      prisma.user.count({ where }),
+      prisma.user.groupBy({ by: ['roleCode'], where: visible, _count: { _all: true } }),
+    ])
+    users = rows
+    total = count
+    for (const r of roles) byRole.set(r.roleCode, r._count._all)
   } catch (e) {
     console.error('No se pudo cargar la lista de usuarios', e)
     loadError = true
   }
+  const pages = Math.max(1, Math.ceil(total / PAGE))
+  const pageHref = (n: number) => `/admin/usuarios?${new URLSearchParams({ ...(q ? { q } : {}), ...(rol ? { rol } : {}), pagina: String(n) })}`
 
   let employees: { code: string; label: string }[] = []
   let freeCustomers: { code: string; name: string }[] = []
@@ -113,8 +127,8 @@ export default async function UsuariosPage({ searchParams }: { searchParams: Pro
     }
   }
 
-  const byRole = new Map<string, number>()
-  for (const u of users ?? []) byRole.set(u.roleCode, (byRole.get(u.roleCode) ?? 0) + 1)
+  // Quien gestiona usuarios sin ser Administrador no puede asignar ese rol (la API también lo exige).
+  const roleOptions = ROLE_CODES.filter((c) => c !== 'ADMIN' || me.role === 'ADMIN').map((c) => ({ value: c as string, label: ROLES[c].name }))
 
   return (
     <div className="mx-auto max-w-6xl space-y-6 px-4 py-6 sm:px-6 lg:px-8">
@@ -126,11 +140,11 @@ export default async function UsuariosPage({ searchParams }: { searchParams: Pro
           <h1 className="text-2xl font-bold tracking-tight">Usuarios y Roles</h1>
           <p className="mt-1 text-sm text-muted-foreground">
             Cuentas con acceso a CARSYSTEM 360° y lo que cada rol puede hacer.{' '}
-            {canManage ? 'Como administrador puede crear usuarios y activarlos o desactivarlos.' : 'Solo el Administrador crea o desactiva usuarios.'}
+            {canManage ? 'Como administrador puede crear usuarios, editarlos, restablecer su contraseña y activarlos o desactivarlos.' : 'Solo el Administrador crea, edita o desactiva usuarios.'}
           </p>
         </div>
         <span className="inline-flex items-center gap-1.5 self-start rounded-full bg-turquoise/10 px-3 py-1 text-xs font-semibold text-turquoise sm:self-center">
-          <Users className="h-3.5 w-3.5" /> {users.length} usuarios
+          <Users className="h-3.5 w-3.5" /> {[...byRole.values()].reduce((a, b) => a + b, 0)} usuarios
         </span>
         {canManage && (
           <ActionDialog
@@ -142,8 +156,8 @@ export default async function UsuariosPage({ searchParams }: { searchParams: Pro
             fields={[
               { name: 'name', label: 'Nombre completo', required: true, full: true },
               { name: 'email', label: 'Correo', type: 'email', required: true },
-              { name: 'password', label: 'Contraseña inicial', type: 'password', required: true, hint: 'Mínimo 8 caracteres.' },
-              { name: 'roleCode', label: 'Rol', type: 'select', required: true, options: ROLE_CODES.map((c: RoleCode) => ({ value: c, label: ROLES[c].name })) },
+              { name: 'password', label: 'Contraseña inicial', type: 'password', required: true, hint: 'Mínimo 8 caracteres. La persona puede cambiarla desde su perfil.' },
+              { name: 'roleCode', label: 'Rol', type: 'select', required: true, options: roleOptions },
               { name: 'phone', label: 'Teléfono', type: 'tel' },
               {
                 name: 'employeeCode',
@@ -168,22 +182,31 @@ export default async function UsuariosPage({ searchParams }: { searchParams: Pro
       {me.isPlatformAdmin && <Tabs active="usuarios" />}
 
       <section className="surface-card overflow-hidden">
-        <div className="px-6 py-4">
-          <h2 className="text-base font-semibold">Usuarios registrados</h2>
+        <div className="flex flex-col gap-3 px-6 py-4 lg:flex-row lg:items-center lg:justify-between">
+          <h2 className="text-base font-semibold">Usuarios registrados ({total})</h2>
+          <form method="get" action="/admin/usuarios" role="search" aria-label="Buscar usuarios" className="flex flex-wrap items-center gap-2 text-sm">
+            <input name="q" defaultValue={q} placeholder="Nombre, correo o vínculo" aria-label="Nombre, correo o vínculo" className="h-9 w-full rounded-lg border bg-background px-3 sm:w-56" />
+            <select name="rol" defaultValue={rol} aria-label="Rol" className="h-9 rounded-lg border bg-background px-2">
+              <option value="">Todos los roles</option>
+              {ROLE_CODES.map((c) => <option key={c} value={c}>{ROLES[c].name}</option>)}
+            </select>
+            <button type="submit" className="h-9 rounded-lg bg-primary px-3 font-medium text-primary-foreground hover:opacity-90">Buscar</button>
+            {(q || rol) && <Link href="/admin/usuarios" className="font-medium text-electric hover:underline">Quitar filtros</Link>}
+          </form>
         </div>
         {loadError ? (
           <p className="px-6 pb-6 text-sm text-destructive">No fue posible cargar los usuarios.</p>
+        ) : users.length === 0 ? (
+          <p className="px-6 pb-6 text-sm text-muted-foreground">Ningún usuario coincide con la búsqueda.</p>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[720px] text-sm">
+            <table className="w-full min-w-[880px] text-sm">
               <thead className="bg-muted/60 text-left text-xs uppercase tracking-wide text-muted-foreground">
                 <tr>
                   <th className="px-6 py-3 font-semibold">Usuario</th>
-                  <th className="px-4 py-3 font-semibold">Rol</th>
-                  <th className="px-4 py-3 font-semibold">Vínculo</th>
-                  <th className="px-4 py-3 font-semibold">Estado</th>
-                  <th className="px-6 py-3 font-semibold">Último ingreso</th>
-                  {canManage && <th className="px-4 py-3 font-semibold">Acción</th>}
+                  <th className="px-3 py-3 font-semibold">Rol y vínculo</th>
+                  <th className="px-3 py-3 font-semibold">Estado y último ingreso</th>
+                  {canManage && <th className="px-3 py-3 font-semibold">Acción</th>}
                 </tr>
               </thead>
               <tbody>
@@ -200,25 +223,54 @@ export default async function UsuariosPage({ searchParams }: { searchParams: Pro
                         </div>
                       </div>
                     </td>
-                    <td className="px-4 py-3">
-                      <span className="rounded-full bg-secondary px-2.5 py-0.5 text-xs font-semibold text-secondary-foreground">{roleName(u.roleCode)}</span>
+                    <td className="px-3 py-3">
+                      <span className="whitespace-nowrap rounded-full bg-secondary px-2.5 py-0.5 text-xs font-semibold text-secondary-foreground">{roleName(u.roleCode)}</span>
+                      {(u.employeeCode || u.customer) && (
+                        <p className="mt-1 text-xs text-muted-foreground">{u.employeeCode ? `Colaborador ${u.employeeCode}` : `Cliente: ${u.customer?.name}`}</p>
+                      )}
                     </td>
-                    <td className="px-4 py-3 text-xs text-muted-foreground">
-                      {u.employeeCode ? `Colaborador ${u.employeeCode}` : u.customer?.name ? `Cliente: ${u.customer.name}` : '—'}
-                    </td>
-                    <td className="px-4 py-3">
+                    <td className="px-3 py-3">
                       <span
                         className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${u.active ? 'bg-turquoise/10 text-turquoise' : 'bg-destructive/10 text-destructive'}`}
                       >
                         {u.active ? 'Activo' : 'Inactivo'}
                       </span>
+                      <p className="mt-1 whitespace-nowrap text-xs text-muted-foreground">{formatDateTime(u.lastLoginAt, 'Nunca ha ingresado')}</p>
                     </td>
-                    <td className="px-6 py-3 text-xs text-muted-foreground">{formatDateTime(u.lastLoginAt, 'Nunca')}</td>
                     {canManage && (
-                      <td className="px-4 py-3">
-                        {u.id === me.id ? (
-                          <span className="text-xs text-muted-foreground">Su usuario</span>
+                      <td className="px-3 py-3">
+                        {u.roleCode === 'ADMIN' && me.role !== 'ADMIN' ? (
+                          <span className="text-xs text-muted-foreground">Solo un Administrador</span>
                         ) : (
+                          <div className="flex items-center gap-1">
+                          <ActionDialog
+                            label="Editar"
+                            title={`Editar a ${u.name ?? u.email}`}
+                            description={u.id === me.id ? 'Su propio rol solo lo cambia otro Administrador.' : 'El cambio de rol se aplica desde la siguiente página que abra la persona.'}
+                            endpoint={`/api/usuarios/${u.id}`}
+                            method="PATCH"
+                            sendEmpty
+                            submitLabel="Guardar"
+                            icon="check"
+                            variant="outline"
+                            size="xs"
+                            fields={[
+                              { name: 'name', label: 'Nombre completo', required: true, full: true, defaultValue: u.name ?? '' },
+                              { name: 'email', label: 'Correo', type: 'email', required: true, defaultValue: u.email, hint: 'Es también su usuario de ingreso.' },
+                              { name: 'phone', label: 'Teléfono', type: 'tel', defaultValue: u.phone ?? '' },
+                              ...(u.id === me.id ? [] : [{ name: 'roleCode', label: 'Rol', type: 'select' as const, required: true, defaultValue: u.roleCode, options: roleOptions }]),
+                              {
+                                name: 'employeeCode', label: 'Colaborador vinculado', type: 'select', placeholder: 'Sin vincular', defaultValue: u.employeeCode ?? '', hint: 'Obligatorio para Asesor comercial.',
+                                options: [...(u.employeeCode ? [{ value: u.employeeCode, label: `${u.employeeCode} (actual)` }] : []), ...employees.map((e) => ({ value: e.code, label: e.label }))],
+                              },
+                              ...(u.id === me.id ? [] : [{ name: 'customerCode', label: 'Código de la ficha de cliente', defaultValue: u.customer?.code ?? '', placeholder: 'Ej. C012', hint: 'Solo para el rol Cliente.' }]),
+                            ]}
+                          />
+                          {u.id === me.id ? (
+                            <span className="text-xs text-muted-foreground">Su usuario</span>
+                          ) : (
+                          <>
+                          {u.active && <ResetPasswordDialog userId={u.id} name={u.name ?? u.email} email={u.email} />}
                           <ActionDialog
                             label={u.active ? 'Desactivar' : 'Activar'}
                             title={`${u.active ? 'Desactivar' : 'Activar'} a ${u.name ?? u.email}`}
@@ -236,6 +288,9 @@ export default async function UsuariosPage({ searchParams }: { searchParams: Pro
                             variant="outline"
                             size="xs"
                           />
+                          </>
+                          )}
+                          </div>
                         )}
                       </td>
                     )}
@@ -244,6 +299,13 @@ export default async function UsuariosPage({ searchParams }: { searchParams: Pro
               </tbody>
             </table>
           </div>
+        )}
+        {(pages > 1 || page > 1) && (
+          <nav aria-label="Páginas" className="flex items-center justify-between border-t px-6 py-3 text-sm">
+            {page > 1 ? <Link href={pageHref(Math.min(page - 1, pages))} className="font-medium text-electric hover:underline">Anterior</Link> : <span />}
+            <span className="text-muted-foreground">Página {page} de {pages}</span>
+            {page < pages ? <Link href={pageHref(page + 1)} className="font-medium text-electric hover:underline">Siguiente</Link> : <span />}
+          </nav>
         )}
       </section>
 

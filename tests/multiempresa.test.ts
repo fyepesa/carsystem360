@@ -1,9 +1,12 @@
 // Multiempresa contra un PostgreSQL real: registro → radicación → aprobación (crea el esquema) → aislamiento.
 // Se ejecuta solo con TEST_DATABASE_URL (base local DESECHABLE; crea y borra la base <nombre>_multiempresa).
 import { execSync } from 'node:child_process'
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { PrismaClient } from '@prisma/client'
 import type { RegistroInput } from '../lib/plataforma/registro-rules'
+
+const sesion = vi.hoisted(() => ({ token: null as unknown }))
+vi.mock('@/auth', () => ({ auth: async () => sesion.token }))
 
 const R = (x: object) => x as RegistroInput
 // Clave de prueba armada en tiempo de ejecución (no es un secreto).
@@ -161,6 +164,30 @@ describe.skipIf(!baseUrl)('Multiempresa (PostgreSQL real)', () => {
     const [n1, n2] = await tenancy.runAsCompany(B, () => prisma.$transaction([prisma.product.count(), prisma.productCategory.count()]))
     expect([n1, n2]).toEqual([1, 1])
   }, 120_000)
+
+  it('el usuario de una empresa cambia de correo y de contraseña dentro de su empresa', async () => {
+    const T = { companyId: tienda.id, schema: tienda.schema }
+    const laura = await tenancy.runAsCompany(T, () => prisma.user.findUniqueOrThrow({ where: { email: 'laura@laura.test' } }))
+    sesion.token = { user: { id: laura.id, companyId: tienda.id } }
+    const { PATCH } = await import('../app/api/usuarios/[id]/route')
+    const cambiar = (email: string) => tenancy.runAsCompany(T, () =>
+      PATCH(new Request('http://localhost/x', { method: 'PATCH', body: JSON.stringify({ email }) }), { params: Promise.resolve({ id: laura.id }) }))
+    expect((await cambiar('pedro@frenos.test')).status).toBe(409) // correo de otra empresa
+    expect((await db.userDirectory.findUniqueOrThrow({ where: { email: 'pedro@frenos.test' } })).companyId).toBe(empresaB.id)
+    const r = await cambiar('laura2@laura.test')
+    expect(r.status, JSON.stringify(await r.clone().json())).toBe(200)
+    expect(await db.userDirectory.findUnique({ where: { email: 'laura@laura.test' } })).toBeNull()
+    expect((await db.userDirectory.findUniqueOrThrow({ where: { email: 'laura2@laura.test' } })).companyId).toBe(tienda.id)
+
+    // El enlace se usa sin sesión y aun así cambia la contraseña en el esquema de su empresa.
+    const { createResetLink, resetWithToken } = await import('../lib/clave')
+    const link = await createResetLink(tienda.id, laura.id, 10)
+    expect(await resetWithToken(link.split('#')[1], `${TEST_PASS}-2`)).toBe(true)
+    const despues = await tenancy.runAsCompany(T, () => prisma.user.findUniqueOrThrow({ where: { id: laura.id } }))
+    expect(despues.password).not.toBe(laura.password)
+    expect(await tenancy.runAsCompany(T, () => prisma.auditLog.count({ where: { action: 'RESTABLECER_CLAVE' } }))).toBe(1)
+    sesion.token = null
+  })
 
   it('el verificador de esquema revisa también los esquemas de las empresas', async () => {
     const ver = (await import('../scripts/verificar-esquema.mjs')) as unknown as {
