@@ -1,5 +1,5 @@
 // Cada rol en su navegador: el pedido nuevo le llega a Bodega, Bodega lo prepara y despacha, y Logística recibe el aviso.
-import { expect, test, type Browser, type Page } from '@playwright/test'
+import { expect, test, type Browser, type BrowserContext, type Page } from '@playwright/test'
 import { PrismaClient } from '@prisma/client'
 
 const PASSWORD = process.env.E2E_PASSWORD ?? 'E2e-Demo-2026!'
@@ -8,13 +8,23 @@ if (/supabase|pooler/i.test(dbUrl)) throw new Error('E2E_DATABASE_URL debe ser u
 const db = new PrismaClient({ datasourceUrl: dbUrl })
 test.afterAll(async () => { await db.$disconnect() })
 
+// Cada rol inicia sesión una sola vez: la aplicación limita los ingresos por minuto desde una misma IP.
+const sessions = new Map<string, Awaited<ReturnType<BrowserContext['storageState']>>>()
+
 async function enter(browser: Browser, role: string): Promise<Page> {
+  const saved = sessions.get(role)
+  if (saved) {
+    const page = await (await browser.newContext({ storageState: saved })).newPage()
+    await page.goto('/admin/dashboard')
+    return page
+  }
   const page = await (await browser.newContext()).newPage()
   await page.goto('/login')
   await page.getByLabel('Correo electrónico').fill(`${role}@carsystem.com`)
   await page.getByLabel('Contraseña', { exact: true }).fill(PASSWORD)
   await page.getByRole('button', { name: 'Iniciar sesión' }).click()
   await page.waitForURL(/\/admin\/dashboard/)
+  sessions.set(role, await page.context().storageState())
   return page
 }
 
@@ -62,4 +72,55 @@ test('del pedido nuevo al despacho: Coordinación → Bodega → Logística', as
   await expect(logistica.getByRole('heading', { name: 'Despachados sin entrega programada' })).toBeVisible()
   await logistica.getByRole('button', { name: /^Notificaciones/ }).click()
   await expect(logistica.getByText(`Pedido ${order.number} despachado`)).toBeVisible()
+})
+
+test('el asesor pide un descuento y programa un seguimiento; Coordinación aprueba', async ({ browser }) => {
+  const seller = await db.user.findFirstOrThrow({ where: { email: 'asesor@carsystem.com' } })
+  const product = await db.product.findFirstOrThrow({ where: { active: true, stockOnHand: { gte: 5 }, cost: { gt: 0, lt: 50_000 } } })
+  const customer = await db.customer.create({ data: { code: `C-E2E-${Date.now()}`, name: `Taller Seguimiento ${Date.now()}`, type: 'TALLER', createdById: seller.id } })
+  const quote = await db.quotation.create({
+    data: {
+      number: `COT-DTO-${Date.now()}`, date: new Date(), channel: 'WhatsApp', customerId: customer.id, advisorCode: seller.employeeCode, status: 'ENVIADA', subtotal: 100_000, total: 100_000,
+      items: { create: { productId: product.id, description: product.name, quantity: 1, unitPrice: 100_000, lineTotal: 100_000 } },
+    },
+  })
+
+  const asesor = await enter(browser, 'asesor')
+  await asesor.goto('/admin/cotizaciones')
+  const row = asesor.locator('tr', { hasText: quote.number })
+  await expect(row.getByRole('button', { name: 'Reasignar' })).toHaveCount(0)
+  await row.getByRole('button', { name: 'Pedir descuento' }).click()
+  let dialog = asesor.getByRole('dialog')
+  await dialog.getByLabel('Descuento (%)').fill('5')
+  await dialog.getByLabel('Motivo').fill('Compra por volumen')
+  await dialog.getByRole('button', { name: 'Enviar solicitud' }).click()
+  await expect(row.getByText('Pide 5 % de descuento')).toBeVisible()
+  await row.getByRole('button', { name: 'Seguimiento' }).click()
+  dialog = asesor.getByRole('dialog')
+  await dialog.getByLabel('Fecha').fill(new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Bogota' }).format(new Date()))
+  await dialog.getByRole('button', { name: 'Programar' }).click()
+  await expect(asesor.locator('[data-sonner-toast]').filter({ hasText: /Seguimiento programado/ })).toBeVisible()
+
+  const coord = await enter(browser, 'coordinacion')
+  await coord.getByRole('link', { name: /Descuentos por aprobar/ }).click()
+  const pending = coord.locator('tr', { hasText: quote.number })
+  await pending.getByRole('button', { name: 'Resolver descuento' }).click()
+  await coord.getByRole('dialog').getByLabel('Decisión').selectOption('APROBAR')
+  await coord.getByRole('dialog').getByRole('button', { name: 'Guardar decisión' }).click()
+  await expect(pending).toHaveCount(0)
+  expect(Number((await db.quotation.findUniqueOrThrow({ where: { id: quote.id } })).discount)).toBe(5_000)
+
+  // El asesor recibe la respuesta, y cierra el seguimiento desde la ficha del cliente.
+  await asesor.goto('/admin/dashboard')
+  await asesor.getByRole('button', { name: /^Notificaciones/ }).click()
+  await expect(asesor.getByText(`Descuento de 5 % aprobado en ${quote.number}`)).toBeVisible()
+  await asesor.keyboard.press('Escape')
+  await asesor.goto('/admin/clientes?vista=agenda')
+  await asesor.getByRole('link', { name: new RegExp(customer.name) }).click()
+  await expect(asesor.getByRole('heading', { name: customer.name })).toBeVisible()
+  await asesor.getByRole('button', { name: 'Cerrar', exact: true }).click()
+  dialog = asesor.getByRole('dialog')
+  await dialog.getByLabel('Resultado').fill('Acepta el nuevo precio')
+  await dialog.getByRole('button', { name: 'Cerrar seguimiento' }).click()
+  await expect(asesor.getByText('Resultado: Acepta el nuevo precio')).toBeVisible()
 })

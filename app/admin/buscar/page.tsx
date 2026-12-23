@@ -3,7 +3,8 @@ import type { Prisma } from '@prisma/client'
 import { Search, Users, Package, FileText, SearchX } from 'lucide-react'
 import { prisma } from '@/lib/db'
 import { requireStaff } from '@/lib/authz'
-import { hasPermission, can } from '@/lib/rbac'
+import { can } from '@/lib/rbac'
+import { crmScope, quoteScope } from '@/lib/scope'
 import { formatCOP, formatDate } from '@/lib/format'
 
 export const dynamic = 'force-dynamic'
@@ -26,9 +27,6 @@ export default async function BuscarPage({ searchParams }: { searchParams: Promi
   const canCustomers = can(user, 'crm.view')
   const canProducts = can(user, 'catalog.view')
   const canQuotes = can(user, 'quotes.view')
-  const ownOnlyCustomers = !can(user, 'crm.view_all')
-  const ownOnlyQuotes = !can(user, 'quotes.view_all')
-  const advisor = user.employeeCode ?? '__sin_codigo__'
 
   let customers: { id: string; code: string; name: string; city: string | null; type: string }[] = []
   let products: { id: string; sku: string; name: string; brand: string | null; price: Prisma.Decimal; stockOnHand: number }[] = []
@@ -40,9 +38,7 @@ export default async function BuscarPage({ searchParams }: { searchParams: Promi
       canCustomers
         ? prisma.customer.findMany({
             where: {
-              deletedAt: null,
-              OR: [{ name: like }, { code: like }, { phone: like }],
-              ...(ownOnlyCustomers ? { quotations: { some: { advisorCode: advisor } } } : {}),
+              AND: [crmScope(user), { OR: [{ name: like }, { code: like }, { phone: like }] }],
             },
             select: { id: true, code: true, name: true, city: true, type: true },
             take: 10,
@@ -60,8 +56,7 @@ export default async function BuscarPage({ searchParams }: { searchParams: Promi
       canQuotes
         ? prisma.quotation.findMany({
             where: {
-              OR: [{ number: like }, { customer: { name: like } }],
-              ...(ownOnlyQuotes ? { advisorCode: advisor } : {}),
+              AND: [quoteScope(user), { OR: [{ number: like }, { customer: { name: like } }] }],
             },
             select: { id: true, number: true, date: true, status: true, total: true, customer: { select: { name: true } } },
             take: 10,
@@ -115,7 +110,7 @@ export default async function BuscarPage({ searchParams }: { searchParams: Promi
               <ul className="space-y-2">
                 {customers.map((c) => (
                   <li key={c.id} className="rounded-lg bg-muted/50 px-3 py-2 text-sm">
-                    <p className="font-medium">{c.name}</p>
+                    <Link href={`/admin/clientes/${c.id}`} className="font-medium text-electric hover:underline">{c.name}</Link>
                     <p className="text-xs text-muted-foreground">{c.code} · {c.type === 'TALLER' ? 'Taller' : 'Particular'} · {c.city ?? 'Ciudad no registrada'}</p>
                   </li>
                 ))}

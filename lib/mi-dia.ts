@@ -11,7 +11,7 @@ import { loadCampaigns } from '@/lib/marketing'
 import { loadReorderProducts } from '@/lib/reorden'
 import { reorderLine } from '@/lib/reorden-rules'
 import { ABIERTAS } from '@/lib/privacidad-rules'
-import { ORDER_FILTERS, QUOTE_FILTERS } from '@/lib/filtros'
+import { MANUAL_TASK_WHERE, ORDER_FILTERS, QUOTE_FILTERS } from '@/lib/filtros'
 import { orderScope, quoteScope, requestScope, interactionScope } from '@/lib/scope'
 
 export type MyDayTone = 'red' | 'orange' | 'electric'
@@ -54,6 +54,21 @@ export async function buildMyDay(user: CurrentUser, now = new Date()): Promise<M
   if (can(user, 'quotes.edit')) {
     jobs.push(quoteTask('quotes_expired', 'Cotizaciones abiertas ya vencidas', 'Ciérrelas como ganadas o perdidas, o cotice de nuevo.', 'red', 'vencidas'))
     jobs.push(quoteTask('quotes_due', 'Cotizaciones que vencen en 3 días', 'Llame al cliente antes de que pierdan vigencia.', 'orange', 'por_vencer'))
+  }
+
+  if (can(user, 'quotes.approve_discount')) jobs.push(quoteTask('discounts', 'Descuentos por aprobar', 'El asesor espera su respuesta para cerrar la venta.', 'red', 'descuentos'))
+
+  // ───────────── Seguimientos a su cargo ─────────────
+  if (can(user, 'crm.edit')) {
+    const where: Prisma.FollowUpTaskWhereInput = { ...MANUAL_TASK_WHERE, assignedToId: user.id, status: 'PENDIENTE', dueDate: { lt: today.to } }
+    jobs.push(Promise.all([
+      prisma.followUpTask.count({ where }),
+      prisma.followUpTask.count({ where: { ...where, dueDate: { lt: today.from } } }),
+      prisma.followUpTask.findMany({ where, orderBy: { dueDate: 'asc' }, take: TOP, select: { id: true, title: true, dueDate: true, customer: { select: { name: true } } } }),
+    ]).then(([count, late, rows]): MyDayTask => ({
+      key: 'followups', title: late ? `Seguimientos para hoy (${late} de días anteriores)` : 'Seguimientos para hoy', hint: 'Contacte al cliente y registre el resultado.', tone: late ? 'red' : 'orange', count, href: '/admin/clientes?vista=agenda',
+      items: rows.map((t) => ({ id: t.id, label: t.title, detail: `${t.customer?.name ?? 'Mostrador'} · ${formatDate(t.dueDate)}` })),
+    })))
   }
 
   // ───────────── Atención y PQR ─────────────

@@ -31,7 +31,8 @@ function buildCrumbs(pathname: string): { label: string; href: string }[] {
     let acc = section.href
     for (const seg of rest) {
       acc += `/${seg}`
-      crumbs.push({ label: EXTRA_LABELS?.[seg] ?? decodeURIComponent(seg), href: acc })
+      // Un identificador interno (ficha de un registro) no le dice nada a la persona.
+      crumbs.push({ label: EXTRA_LABELS?.[seg] ?? (/^c[a-z0-9]{20,}$/.test(seg) ? 'Ficha' : decodeURIComponent(seg)), href: acc })
     }
     return crumbs
   }

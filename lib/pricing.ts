@@ -66,7 +66,7 @@ export async function computeLines(tx: Tx, items: LineInput[], opts: PricingOpti
     let unitPrice: number
     let discountPct = 0
     if (opts.mode === 'sale') {
-      if (i.discountPct > 0 && !opts.allowDiscount) return { error: 'No tiene permiso para aplicar descuentos. Solicite la aprobación de coordinación o gerencia.' }
+      if (i.discountPct > 0 && !opts.allowDiscount) return { error: 'No tiene permiso para aplicar descuentos. Cree la cotización a precio de lista y use «Pedir descuento» para que Coordinación o Gerencia lo apruebe.' }
       const r = priceLine({
         listPrice: Number(p.price), cost: p.cost === null ? null : Number(p.cost),
         quantity: i.quantity, discountPct: i.discountPct, minMarginPct: opts.minMarginPct,

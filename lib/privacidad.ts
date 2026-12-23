@@ -5,6 +5,7 @@ import { prisma } from '@/lib/db'
 import { getEmpresa } from '@/lib/contabilidad/config'
 import { getSetting } from '@/lib/settings'
 import { POLITICA_VERSION, PROPOSITOS, ESTADOS_AUTORIZACION, estadoVigente, modoSupresion, type EstadoConsentimiento, type Proposito } from '@/lib/privacidad-rules'
+import { MANUAL_TASK_WHERE } from '@/lib/filtros'
 import { releaseEmail } from '@/lib/plataforma/directorio'
 
 type Db = Prisma.TransactionClient | typeof prisma
@@ -178,6 +179,8 @@ export async function suprimirTitular(
   await tx.customerVehicle.deleteMany({ where: { customerId } })
   await tx.customerNote.deleteMany({ where: { customerId } })
   await tx.interaction.updateMany({ where: { customerId }, data: { notes: null, result: null } })
+  // El texto de los seguimientos lo escribe el equipo y puede traer datos personales.
+  await tx.followUpTask.updateMany({ where: { customerId, ...MANUAL_TASK_WHERE }, data: { title: 'Seguimiento', description: null } })
   await tx.lead.updateMany({ where: { customerId }, data: { name: anon, phone: null, email: null, message: null, vehicle: null } })
   await tx.customer.update({
     where: { id: customerId },
